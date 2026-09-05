@@ -1189,6 +1189,17 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
     <!-- Adds cell styling (fills/borders/fonts) on top of the same XLSX API; if this fails to load
          (e.g. offline), the plain library above still works, just without rich styling. -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+    <!-- Firebase (optional Cloud Sync) -->
+    <script src="https://www.gstatic.com/firebasejs/12.11.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.11.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore-compat.js"></script>
+    <!-- QR pairing (generate + scan) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.0.3/qrcode.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <!-- PWA: installable + offline app shell -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#1e293b">
+    <link rel="apple-touch-icon" href="icon-192.png">
     <!-- Google Font Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
@@ -1212,6 +1223,29 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         .text-\[10px\] { font-size: 10px; }
         .text-\[11px\] { font-size: 11px; }
         .font-sans { font-family: 'Inter', sans-serif; }
+        /* Mobile off-canvas sidebar drawer */
+        .-translate-x-full { transform: translateX(-100%); }
+        .translate-x-0 { transform: translateX(0); }
+        .transition-transform { transition-property: transform; transition-timing-function: cubic-bezier(0.4,0,0.2,1); transition-duration: 150ms; }
+        .duration-200 { transition-duration: 200ms; }
+        .ease-out { transition-timing-function: cubic-bezier(0,0,0.2,1); }
+        .inset-y-0 { top: 0px; bottom: 0px; }
+        .inset-0 { top: 0px; right: 0px; bottom: 0px; left: 0px; }
+        .right-0 { right: 0px; }
+        .bottom-0 { bottom: 0px; }
+        .z-40 { z-index: 40; }
+        .bg-slate-900\/50 { background-color: rgb(15 23 42 / 0.5); }
+        @media (min-width:768px) {
+            .md\:hidden { display: none; }
+            .md\:static { position: static; }
+            .md\:translate-x-0 { transform: translateX(0); }
+            .md\:transition-none { transition-property: none; }
+            .md\:sticky { position: sticky; }
+            .md\:top-0 { top: 0px; }
+            .md\:h-screen { height: 100vh; }
+            .md\:block { display: block; }
+            .md\:flex { display: flex; }
+        }
     </style>
     <style>
         ::-webkit-scrollbar {
@@ -1241,8 +1275,11 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col md:flex-row antialiased selection:bg-brand-500 selection:text-white">
 
+    <!-- Mobile off-canvas backdrop (tap to close the sidebar) -->
+    <div id="sidebarBackdrop" onclick="closeMobileSidebar()" class="fixed inset-0 bg-slate-900/50 z-30 hidden md:hidden"></div>
+
     <!-- Navigation Sidebar -->
-    <aside class="w-full md:w-64 md:h-screen md:sticky md:top-0 bg-slate-900 text-slate-300 flex-shrink-0 flex flex-col no-print border-r border-slate-800 z-20 overflow-y-auto">
+    <aside id="primarySidebar" class="fixed inset-y-0 left-0 w-72 -translate-x-full transition-transform duration-200 ease-out md:transition-none md:static md:translate-x-0 md:w-64 md:h-screen md:sticky md:top-0 bg-slate-900 text-slate-300 flex-shrink-0 flex flex-col no-print border-r border-slate-800 z-40 overflow-y-auto">
         <!-- Brand Header -->
         <div class="p-5 flex items-center justify-between border-b border-slate-800">
             <div class="flex items-center space-x-3">
@@ -1254,6 +1291,9 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     <span class="text-xs text-slate-400">Teacher Management</span>
                 </div>
             </div>
+            <button onclick="closeMobileSidebar()" class="md:hidden w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition flex-shrink-0" title="Close menu">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
         </div>
 
         <!-- Class Selector Card -->
@@ -1311,16 +1351,28 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 <i class="fa-solid fa-table-list w-5 text-center"></i>
                 <span>Transmutation Table</span>
             </button>
+            <button onclick="switchTab('gradesheet')" id="nav-gradesheet" class="nav-btn w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition text-slate-400 hover:text-white hover:bg-slate-800">
+                <i class="fa-solid fa-layer-group w-5 text-center"></i>
+                <span>Gradesheet</span>
+            </button>
             <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition text-slate-400 hover:text-white hover:bg-slate-800">
                 <i class="fa-solid fa-sliders w-5 text-center"></i>
                 <span>Class Settings</span>
             </button>
+            <button onclick="openModal('cloudSyncModal'); if (window.innerWidth < 768) closeMobileSidebar();" id="nav-cloudsync" class="nav-btn w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition text-slate-400 hover:text-white hover:bg-slate-800">
+                <i class="fa-solid fa-cloud w-5 text-center"></i>
+                <span>Cloud Sync</span>
+                <i id="navSyncStatusDot" class="fa-solid fa-cloud-check text-emerald-500 text-xs ml-auto"></i>
+            </button>
         </nav>
 
-        <!-- Google Sheets Export Banner -->
+        <!-- Excel Export/Import Banner -->
         <div class="p-4 border-t border-slate-800 space-y-2">
-            <button onclick="openModal('sheetsExportModal')" class="w-full bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 font-medium py-2 px-3 text-xs rounded-lg border border-indigo-500/30 flex items-center justify-center gap-2 transition">
-                <i class="fa-solid fa-table text-indigo-400"></i> Export to Google Sheets
+            <button onclick="openModal('excelDataModal')" class="w-full bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 font-medium py-2 px-3 text-xs rounded-lg border border-indigo-500/30 flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-file-excel text-indigo-400"></i> Export to Excel
+            </button>
+            <button onclick="openModal('excelDataModal')" class="w-full bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white font-medium py-2 px-3 text-xs rounded-lg border border-slate-700 flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-file-import text-slate-400"></i> Import from Excel
             </button>
             <div class="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-800/60">
                 <span>Synced to your account</span>
@@ -1331,8 +1383,19 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
 
     <!-- Main Content Area -->
     <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <!-- Mobile-only top bar: hamburger + brand + active class, replaces the sidebar's real estate on small screens -->
+        <div class="md:hidden flex items-center gap-3 bg-slate-900 text-white px-4 py-3 no-print sticky top-0 z-20">
+            <button onclick="openMobileSidebar()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-800 transition flex-shrink-0" title="Open menu">
+                <i class="fa-solid fa-bars text-lg"></i>
+            </button>
+            <div class="min-w-0">
+                <p id="mobileHeaderClassName" class="text-sm font-bold truncate">Loading...</p>
+                <p class="text-[11px] text-slate-400 -mt-0.5">E-Studata</p>
+            </div>
+        </div>
+
         <!-- Top Navbar -->
-        <header class="bg-white border-b border-slate-200 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print shadow-sm z-10">
+        <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print shadow-sm z-10">
             <div>
                 <div class="flex items-center gap-2">
                     <h2 id="currentClassName" class="text-xl font-bold text-slate-900">Loading...</h2>
@@ -1343,8 +1406,8 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
 
             <!-- Top Action Buttons -->
             <div class="flex items-center flex-wrap gap-2">
-                <button onclick="openModal('sheetsExportModal')" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-2 rounded-lg border border-indigo-200 flex items-center gap-1.5 transition">
-                    <i class="fa-solid fa-table text-indigo-600"></i> Google Sheets Export
+                <button onclick="openModal('excelDataModal')" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold px-3 py-2 rounded-lg border border-indigo-200 flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-file-excel text-indigo-600"></i> Excel Export / Import
                 </button>
                 <button onclick="openAddStudentModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-300 flex items-center gap-1.5 transition">
                     <i class="fa-solid fa-user-plus text-slate-500"></i> Add Student
@@ -1356,7 +1419,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         </header>
 
         <!-- Sticky Quick-Switch Nav Bar (always visible, great for mobile & fast section jumps) -->
-        <div class="bg-white border-b border-slate-200 px-3 py-2 no-print sticky top-0 z-30 shadow-sm">
+        <div class="relative bg-white border-b border-slate-200 px-3 py-2 no-print sticky top-0 z-30 shadow-sm">
             <div class="flex items-center gap-1.5 overflow-x-auto">
                 <button onclick="switchTab('dashboard')" id="quicknav-dashboard" class="quicknav-btn flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition bg-brand-600 text-white">
                     <i class="fa-solid fa-chart-simple"></i> Dashboard
@@ -1385,10 +1448,14 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 <button onclick="switchTab('transmutation')" id="quicknav-transmutation" class="quicknav-btn flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition text-slate-500 hover:bg-slate-100">
                     <i class="fa-solid fa-table-list"></i> Transmutation
                 </button>
+                <button onclick="switchTab('gradesheet')" id="quicknav-gradesheet" class="quicknav-btn flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition text-slate-500 hover:bg-slate-100">
+                    <i class="fa-solid fa-layer-group"></i> Gradesheet
+                </button>
                 <button onclick="switchTab('settings')" id="quicknav-settings" class="quicknav-btn flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition text-slate-500 hover:bg-slate-100">
                     <i class="fa-solid fa-sliders"></i> Settings
                 </button>
             </div>
+            <div class="pointer-events-none absolute right-0 top-0 bottom-0 w-8" style="background: linear-gradient(to right, transparent, white 85%);"></div>
         </div>
 
         <!-- Main Body Viewport -->
@@ -1601,6 +1668,16 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     </div>
                 </div>
 
+                <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+                    <div>
+                        <h3 class="font-bold text-slate-800 text-sm">SF2 Monthly Report</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Build a DepEd SF2-style Daily Attendance Report for this class, straight from your saved attendance records.</p>
+                    </div>
+                    <button onclick="sf2OpenModal()" class="flex-shrink-0 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-file-excel"></i> Generate SF2 Report
+                    </button>
+                </div>
+
                 <div id="attSuspensionBanner" class="hidden bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 flex items-center gap-3">
                     <i class="fa-solid fa-circle-exclamation text-amber-500 text-lg"></i>
                     <div>
@@ -1635,11 +1712,21 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 </div>
 
                 <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col lg:flex-row items-center justify-between gap-4">
-                    <div class="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl w-full lg:w-auto overflow-x-auto">
-                        <button onclick="filterGradebookCategory('all')" id="gb-cat-all" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm">All Tasks</button>
-                        <button onclick="filterGradebookCategory('Quiz')" id="gb-cat-Quiz" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Written Works</button>
-                        <button onclick="filterGradebookCategory('Performance')" id="gb-cat-Performance" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Performance Tasks</button>
-                        <button onclick="filterGradebookCategory('Exam')" id="gb-cat-Exam" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Examinations</button>
+                    <div class="flex items-center gap-2 w-full lg:w-auto flex-wrap">
+                        <div class="flex items-center bg-slate-100 p-1 rounded-xl flex-shrink-0">
+                            <button onclick="setGradebookViewMode('class')" id="gb-view-class" class="gb-view-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm flex items-center gap-1.5">
+                                <i class="fa-solid fa-table-cells"></i> Class View
+                            </button>
+                            <button onclick="setGradebookViewMode('individual')" id="gb-view-individual" class="gb-view-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+                                <i class="fa-solid fa-user"></i> Individual View
+                            </button>
+                        </div>
+                        <div class="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl overflow-x-auto">
+                            <button onclick="filterGradebookCategory('all')" id="gb-cat-all" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm">All Tasks</button>
+                            <button onclick="filterGradebookCategory('Quiz')" id="gb-cat-Quiz" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Written Works</button>
+                            <button onclick="filterGradebookCategory('Performance')" id="gb-cat-Performance" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Performance Tasks</button>
+                            <button onclick="filterGradebookCategory('Exam')" id="gb-cat-Exam" class="gb-cat-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900">Examinations</button>
+                        </div>
                     </div>
 
                     <div class="flex items-center gap-2 w-full lg:w-auto justify-end">
@@ -1647,7 +1734,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                             <i class="fa-solid fa-file-excel"></i> Export E-Class Record (Excel)
                         </button>
                         <button onclick="saveAllGradebookScores()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
-                            <i class="fa-solid fa-floppy-disk"></i> Save Scores Matrix
+                            <i class="fa-solid fa-floppy-disk"></i> Save Scores
                         </button>
                         <button onclick="openAddAssessmentModal()" class="px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
                             <i class="fa-solid fa-plus"></i> Add New Assessment
@@ -1655,7 +1742,18 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     </div>
                 </div>
 
-                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                <!-- Individual View: student switcher -->
+                <div id="gbIndividualStudentSwitcher" class="hidden bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex items-center gap-3">
+                    <button onclick="gbIndividualStepStudent(-1)" class="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex-shrink-0">
+                        <i class="fa-solid fa-chevron-left"></i>
+                    </button>
+                    <select id="gbIndividualStudentSelect" onchange="gbIndividualSelectStudent(this.value)" class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:border-brand-500"></select>
+                    <button onclick="gbIndividualStepStudent(1)" class="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex-shrink-0">
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </button>
+                </div>
+
+                <div id="gbClassViewContainer" class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                     <div class="overflow-x-auto max-h-[600px] relative">
                         <table class="w-full text-left border-collapse min-w-[700px]">
                             <thead class="sticky top-0 bg-slate-100 z-10 shadow-sm">
@@ -1668,6 +1766,12 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                             </tbody>
                         </table>
                     </div>
+                </div>
+
+                <!-- Individual View: single-student score entry -->
+                <div id="gbIndividualViewContainer" class="hidden bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+                    <div id="gbIndividualSummary" class="flex items-center gap-4 mb-5"></div>
+                    <div id="gbIndividualScoresList" class="space-y-2"></div>
                 </div>
             </section>
 
@@ -1798,8 +1902,8 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                         <p class="text-xs text-slate-500">Official calculated grade sheet ready for print or export</p>
                     </div>
                     <div class="flex items-center gap-2">
-                        <button onclick="openModal('sheetsExportModal')" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg transition flex items-center gap-2">
-                            <i class="fa-solid fa-table text-base"></i> Export to Google Sheets
+                        <button onclick="openModal('excelDataModal')" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold rounded-lg transition flex items-center gap-2">
+                            <i class="fa-solid fa-file-excel text-base"></i> Excel Export / Import
                         </button>
                         <button onclick="exportGradebookCSV()" class="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold rounded-lg transition flex items-center gap-2">
                             <i class="fa-solid fa-file-csv text-base"></i> Export CSV
@@ -1807,35 +1911,6 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                         <button onclick="window.print()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
                             <i class="fa-solid fa-print"></i> Print Class Grade Report
                         </button>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden no-print">
-                    <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                            <h3 class="font-bold text-slate-800 flex items-center gap-2">
-                                <i class="fa-solid fa-arrow-right-arrow-left text-brand-600"></i> Transmuted Final Grade
-                            </h3>
-                            <p class="text-xs text-slate-500 mt-1">Weighted grades are converted to the final grade using the active DepEd-style transmutation table.</p>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <button onclick="window.print()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center justify-center gap-2">
-                                <i class="fa-solid fa-print"></i> Print Class Grade Report
-                            </button>
-                        </div>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-left text-sm">
-                            <thead class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                                <tr>
-                                    <th class="py-3 px-4">Student Name</th>
-                                    <th class="py-3 px-4 text-center">Weighted Grade</th>
-                                    <th class="py-3 px-4 text-center">Transmuted Final Grade</th>
-                                    <th class="py-3 px-4 text-center">Status</th>
-                                </tr>
-                            </thead>
-                            <tbody id="transmutedGradebookTableBody" class="divide-y divide-slate-100"></tbody>
-                        </table>
                     </div>
                 </div>
 
@@ -1923,8 +1998,45 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 </div>
             </section>
 
+            <!-- TAB: GRADESHEET (consolidated grades from multiple subject teachers) -->
+            <section id="tab-gradesheet" class="tab-content hidden space-y-6">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+                    <div>
+                        <h3 class="font-bold text-slate-800">Consolidated Gradesheet</h3>
+                        <p class="text-xs text-slate-500 mt-1">Bring in final grades exported by other subject teachers into one shared sheet, matched student-by-student.</p>
+                    </div>
+                    <div class="flex items-center gap-2 w-full sm:w-auto">
+                        <button onclick="gsExportExcel()" class="flex-1 sm:flex-none px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold rounded-lg transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-file-excel"></i> Export to Excel
+                        </button>
+                        <button onclick="gsOpenImportModal()" class="flex-1 sm:flex-none px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-file-import"></i> Import Grades From File
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr id="gsTableHeadRow" class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <th class="py-3.5 px-4 sticky left-0 bg-slate-50">Student</th>
+                                </tr>
+                            </thead>
+                            <tbody id="gsTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                    <div id="gsTableEmpty" class="hidden p-10 text-center text-slate-400">
+                        <i class="fa-solid fa-layer-group text-4xl mb-2 opacity-50"></i>
+                        <p class="font-medium">No subjects imported yet.</p>
+                        <p class="text-xs mt-1">Import another teacher's backup file (Backup File export) to start consolidating grades here.</p>
+                    </div>
+                </div>
+            </section>
+
             <!-- TAB 6: CLASS SETTINGS -->
             <section id="tab-settings" class="tab-content hidden space-y-6">
+
                 <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
                     <h3 class="text-lg font-bold text-slate-800 mb-1 flex items-center gap-2">
                         <i class="fa-solid fa-file-arrow-down text-brand-600"></i> Backup & Portability
@@ -1985,7 +2097,15 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">Grade Level</label>
-                                <input type="text" id="setClassGrade" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                                <select id="setClassGrade" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                                    <option value="">Select grade level</option>
+                                    <option value="Grade 7">Grade 7</option>
+                                    <option value="Grade 8">Grade 8</option>
+                                    <option value="Grade 9">Grade 9</option>
+                                    <option value="Grade 10">Grade 10</option>
+                                    <option value="Grade 11">Grade 11</option>
+                                    <option value="Grade 12">Grade 12</option>
+                                </select>
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1">School Year / Semester</label>
@@ -2098,14 +2218,8 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     </div>
 
                     <div class="pt-5 mt-5 border-t border-slate-100">
-                        <h5 class="text-sm font-bold text-slate-800 mb-3">All Upcoming & Recent Events</h5>
-                        <div id="calendarEventList" class="space-y-1.5 max-h-64 overflow-y-auto">
-                        </div>
-                    </div>
-
-                    <div class="pt-5 mt-5 border-t border-slate-100">
-                        <h5 class="text-sm font-bold text-slate-800 mb-2">All Declared Holidays & Suspensions</h5>
-                        <div id="suspensionListContainer" class="space-y-1.5 max-h-48 overflow-y-auto">
+                        <h5 class="text-sm font-bold text-slate-800 mb-3">All Upcoming & Recent Events, Holidays & Suspensions</h5>
+                        <div id="calendarEventList" class="space-y-1.5 max-h-80 overflow-y-auto">
                         </div>
                     </div>
                 </div>
@@ -2303,6 +2417,13 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     <input type="date" id="suspensionDate" required class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
                 </div>
                 <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Type</label>
+                    <select id="suspensionType" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                        <option value="Holiday">Holiday</option>
+                        <option value="Suspension">Class Suspension</option>
+                    </select>
+                </div>
+                <div>
                     <label class="block text-xs font-semibold text-slate-700 mb-1">Reason / Label</label>
                     <input type="text" id="suspensionLabel" placeholder="e.g. Typhoon Suspension, Local Holiday" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
                 </div>
@@ -2463,76 +2584,80 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         </div>
     </div>
 
-    <!-- MODAL: Google Sheets Export Hub -->
-    <div id="sheetsExportModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <!-- MODAL: Excel Export / Import Hub -->
+    <!-- MODAL: Show Pairing QR -->
+    <div id="fbPairingQrModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div class="flex justify-between items-start mb-4">
+                <h3 class="text-lg font-bold text-slate-800">Scan to Connect</h3>
+                <button onclick="closeModal('fbPairingQrModal')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div id="fbPairingQrContainer" class="flex items-center justify-center p-3 bg-white border border-slate-200 rounded-xl mb-3"></div>
+            <p class="text-xs text-slate-500">Open this app on your other device and tap "Scan QR to Connect" in Cloud Sync settings, then point its camera here.</p>
+        </div>
+    </div>
+
+    <!-- MODAL: Scan QR to Connect -->
+    <div id="fbScanQrModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div class="flex justify-between items-start mb-4">
+                <h3 class="text-lg font-bold text-slate-800">Scan Pairing QR</h3>
+                <button onclick="fbStopScan()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="rounded-xl overflow-hidden bg-slate-900 mb-3 relative aspect-square">
+                <video id="fbScanVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            </div>
+            <canvas id="fbScanCanvas" class="hidden"></canvas>
+            <p class="text-xs text-slate-500">Point your camera at the QR code shown on the other device's screen.</p>
+        </div>
+    </div>
+
+    <div id="excelDataModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div class="flex justify-between items-start mb-4 border-b border-slate-100 pb-3">
                 <div class="flex items-center space-x-3">
                     <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-lg">
-                        <i class="fa-solid fa-table"></i>
+                        <i class="fa-solid fa-file-excel"></i>
                     </div>
                     <div>
-                        <h3 class="text-lg font-bold text-slate-800">Export to Google Sheets</h3>
-                        <p class="text-xs text-slate-500">Download your data, then bring it into Google Sheets</p>
+                        <h3 class="text-lg font-bold text-slate-800">Excel Export / Import</h3>
+                        <p class="text-xs text-slate-500">Download your class data, edit it, and bring it back in</p>
                     </div>
                 </div>
-                <button onclick="closeModal('sheetsExportModal')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+                <button onclick="closeModal('excelDataModal')" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
             </div>
 
-            <!-- Workflow Guide -->
-            <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-4 mb-5 text-xs text-indigo-950 space-y-2">
-                <p class="font-bold text-indigo-900 flex items-center gap-1.5">
-                    <i class="fa-solid fa-circle-info text-indigo-600"></i> Two ways to get this into Google Sheets:
-                </p>
-                <ol class="list-decimal pl-4 space-y-1 text-slate-700">
-                    <li><strong>Ask Claude:</strong> download a file below, then attach/paste it back in your Claude chat and say "upload this to Google Sheets" — Claude will create the Sheet in your Drive for you.</li>
-                    <li><strong>Do it yourself:</strong> download the tables below, open Google Drive, and use File &gt; Import in Google Sheets to bring each CSV in as a tab.</li>
-                </ol>
+            <!-- Export -->
+            <div class="mb-6">
+                <p class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Export</p>
+                <button onclick="exportToExcel()" class="w-full p-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
+                    <div>
+                        <p class="text-sm font-bold text-slate-800 group-hover:text-brand-600">Download Class Data (.xlsx)</p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">One workbook with Students, Assessments, Scores &amp; Attendance sheets for the active class</p>
+                    </div>
+                    <i class="fa-solid fa-download text-slate-400 group-hover:text-brand-600"></i>
+                </button>
             </div>
 
-            <!-- Download Buttons Grid -->
-            <div class="space-y-3">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button onclick="exportSheetsStudents()" class="p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
-                        <div>
-                            <p class="text-xs font-bold text-slate-800 group-hover:text-brand-600">1. Students Table</p>
-                            <p class="text-[10px] text-slate-500">Student ID, Name, Gender, Stats</p>
-                        </div>
-                        <i class="fa-solid fa-download text-slate-400 group-hover:text-brand-600 text-sm"></i>
-                    </button>
-
-                    <button onclick="exportSheetsAssessments()" class="p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
-                        <div>
-                            <p class="text-xs font-bold text-slate-800 group-hover:text-brand-600">2. Assessments Table</p>
-                            <p class="text-[10px] text-slate-500">Assessment ID, Title, Max Score</p>
-                        </div>
-                        <i class="fa-solid fa-download text-slate-400 group-hover:text-brand-600 text-sm"></i>
-                    </button>
-
-                    <button onclick="exportSheetsScores()" class="p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
-                        <div>
-                            <p class="text-xs font-bold text-slate-800 group-hover:text-brand-600">3. Scores Table</p>
-                            <p class="text-[10px] text-slate-500">Ref keys for Student & Assessment</p>
-                        </div>
-                        <i class="fa-solid fa-download text-slate-400 group-hover:text-brand-600 text-sm"></i>
-                    </button>
-
-                    <button onclick="exportSheetsAttendance()" class="p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
-                        <div>
-                            <p class="text-xs font-bold text-slate-800 group-hover:text-brand-600">4. Attendance Table</p>
-                            <p class="text-[10px] text-slate-500">Date, Student Ref, Status, Remarks</p>
-                        </div>
-                        <i class="fa-solid fa-download text-slate-400 group-hover:text-brand-600 text-sm"></i>
-                    </button>
+            <!-- Import -->
+            <div>
+                <p class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Import</p>
+                <div class="bg-amber-50/70 border border-amber-100 rounded-xl p-3 mb-3 text-[11px] text-amber-900">
+                    <i class="fa-solid fa-circle-info text-amber-600"></i>
+                    Use a workbook exported from here (or matching its Students / Assessments / Scores / Attendance sheet format). Rows with an existing ID update that record; rows without one are added as new. This adds to the active class — it won't erase anything already here.
                 </div>
-
-                <button onclick="exportSheetsAll()" class="w-full mt-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow transition flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-file-zipper text-sm"></i> Download All 4 Tables
+                <input type="file" id="excelImportInput" accept=".xlsx,.xls" class="hidden" onchange="handleImportExcelFile(event)">
+                <button onclick="document.getElementById('excelImportInput').click()" class="w-full p-4 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center justify-between text-left transition group">
+                    <div>
+                        <p class="text-sm font-bold text-slate-800 group-hover:text-brand-600">Import from Excel (.xlsx)</p>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Choose a file to load Students, Assessments, Scores &amp; Attendance into the active class</p>
+                    </div>
+                    <i class="fa-solid fa-file-import text-slate-400 group-hover:text-brand-600"></i>
                 </button>
             </div>
 
             <div class="mt-6 flex justify-end">
-                <button onclick="closeModal('sheetsExportModal')" class="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold rounded-lg">Close</button>
+                <button onclick="closeModal('excelDataModal')" class="px-4 py-2 bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold rounded-lg">Close</button>
             </div>
         </div>
     </div>
@@ -2556,7 +2681,15 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Grade Level</label>
-                        <input type="text" id="newClassGrade" placeholder="e.g. Grade 10" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                        <select id="newClassGrade" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                            <option value="">Select grade level</option>
+                            <option value="Grade 7">Grade 7</option>
+                            <option value="Grade 8">Grade 8</option>
+                            <option value="Grade 9">Grade 9</option>
+                            <option value="Grade 10">Grade 10</option>
+                            <option value="Grade 11">Grade 11</option>
+                            <option value="Grade 12">Grade 12</option>
+                        </select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">School Term</label>
@@ -2833,6 +2966,385 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
     </div>
 
     <!-- Notification Toast Element -->
+    <!-- Cloud Sync Modal (moved here from Class Settings - accessible from the sidebar nav) -->
+    <div id="cloudSyncModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+                <h3 class="font-bold text-slate-800 flex items-center gap-2"><i class="fa-solid fa-cloud text-brand-600"></i> Cloud Sync</h3>
+                <button onclick="closeModal('cloudSyncModal')" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="p-6">
+                    <p class="text-xs text-slate-500 mb-4">
+                        Optional. Connect a free backend so your data lives on a server instead of just this browser —
+                        accessible from any device, and readable by the Student Portal from anywhere. Everything keeps working
+                        with local-only storage if you skip this.
+                    </p>
+
+                    <div class="flex gap-2 mb-4 border-b border-slate-200">
+                        <button onclick="syncSwitchBackend('firebase')" id="syncTabFirebase" class="px-4 py-2 text-xs font-semibold border-b-2 border-brand-600 text-brand-700 transition">Firebase</button>
+                        <button onclick="syncSwitchBackend('appscript')" id="syncTabAppScript" class="px-4 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-600 transition">Google Apps Script (Sheets)</button>
+                    </div>
+
+                    <div id="backendPanelFirebase">
+                    <div id="fbNotConfigured">
+                        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                            <p class="text-xs font-bold text-slate-700 mb-1">1. Paste your Firebase config</p>
+                            <p class="text-[11px] text-slate-500 mb-2">From the Firebase console: Project Settings &gt; General &gt; Your apps &gt; SDK setup and configuration. Paste the whole <code>firebaseConfig = {'{'}...{'}'}</code> snippet below.</p>
+                            <textarea id="fbConfigInput" rows="5" placeholder='const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", ... };' class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-brand-500"></textarea>
+                        </div>
+                        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                            <p class="text-xs font-bold text-slate-700 mb-1">2. Choose a Sync Code</p>
+                            <p class="text-[11px] text-slate-500 mb-2">A shared identifier for this class's data — pick something not easy to guess. Share it with students so the Student Portal can find this class (read-only for them).</p>
+                            <input type="text" id="fbSyncCodeInput" placeholder="e.g. endurance9-2026-sy" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="fbSaveConfig()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                <i class="fa-solid fa-plug"></i> Connect
+                            </button>
+                            <button onclick="fbStartScan()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                <i class="fa-solid fa-qrcode"></i> Scan QR to Connect
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2">Already connected on another device? Open Cloud Sync there, tap "Show Pairing QR", and scan it here instead of pasting anything.</p>
+                        <details class="mt-4">
+                            <summary class="text-xs font-semibold text-slate-500 cursor-pointer hover:text-slate-700">Don't have a Firebase project yet?</summary>
+                            <ol class="list-decimal pl-4 mt-2 space-y-1 text-[11px] text-slate-600">
+                                <li>Go to <span class="font-mono">console.firebase.google.com</span> and create a free project (no credit card needed).</li>
+                                <li>Build &gt; Firestore Database &gt; Create database (start in production mode).</li>
+                                <li>Build &gt; Authentication &gt; Get started &gt; enable the "Email/Password" sign-in method.</li>
+                                <li>Firestore Database &gt; Rules tab &gt; paste the rules below &gt; Publish.</li>
+                                <li>Project Settings (gear icon) &gt; scroll to "Your apps" &gt; add a Web app &gt; copy the config snippet into step 1 above.</li>
+                            </ol>
+                            <p class="text-[11px] font-bold text-slate-600 mt-3 mb-1">Firestore Rules to paste:</p>
+                            <pre class="bg-slate-900 text-emerald-300 text-[10px] p-3 rounded-lg overflow-x-auto">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /classSync/{syncCode} {
+      allow read: if true;
+      allow create: if request.auth != null
+                    && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if request.auth != null
+                    && request.auth.uid == resource.data.ownerUid;
+      allow delete: if false;
+    }
+  }
+}</pre>
+                        </details>
+                    </div>
+
+                    <div id="fbConfigured" class="hidden">
+                        <div class="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-4">
+                            <i class="fa-solid fa-circle-check"></i> Connected to project <span id="fbProjectIdLabel" class="font-mono font-semibold"></span> — Sync Code: <span id="fbSyncCodeLabel" class="font-mono font-semibold"></span>
+                        </div>
+
+                        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                            <p class="text-xs font-bold text-slate-700 mb-1">Connect another device (e.g. your phone)</p>
+                            <p class="text-[11px] text-slate-500 mb-3">Show this QR code and scan it with the app on your other device — it pairs instantly, no retyping the config.</p>
+                            <button onclick="fbShowPairingQr()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                <i class="fa-solid fa-qrcode"></i> Show Pairing QR
+                            </button>
+                        </div>
+
+                        <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 mb-3">
+                            <p class="text-xs font-bold text-slate-700 mb-1">Give students a working Student Portal</p>
+                            <p class="text-[11px] text-slate-500 mb-3">Downloads a copy of Student-Portal.html with your connection baked in — students never see or touch any Firebase settings. Upload this copy to your site to replace the plain one (keep it in the same folder as this file, named <span class="font-mono">Student-Portal.html</span>).</p>
+                            <button onclick="fbGeneratePortalFile()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                <i class="fa-solid fa-download"></i> Generate Configured Student Portal
+                            </button>
+                        </div>
+
+                        <div id="fbSignedOut" class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                            <p class="text-xs font-bold text-slate-700 mb-1">Teacher Login</p>
+                            <p class="text-[11px] text-slate-500 mb-3">Your email + password act as your edit passcode. First time here? Use "Create Account" to set your passcode.</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+                                <input type="email" id="fbEmailInput" placeholder="you@example.com" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                                <input type="password" id="fbPasswordInput" placeholder="Passcode (6+ characters)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                            </div>
+                            <p id="fbAuthError" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-2"></p>
+                            <div class="flex flex-wrap gap-2">
+                                <button onclick="fbSignIn()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition">Log In</button>
+                                <button onclick="fbSignUp()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition">Create Account</button>
+                            </div>
+                        </div>
+
+                        <div id="fbSignedIn" class="hidden p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 mb-3">
+                            <p class="text-xs text-emerald-800">Signed in as <span id="fbSignedInEmail" class="font-semibold"></span> — this device will now sync to the cloud automatically.</p>
+                            <button onclick="fbSignOutNow()" class="mt-2 px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-600 border border-slate-300 text-xs font-semibold rounded-lg transition">Log Out</button>
+                        </div>
+
+                        <button onclick="fbDisconnect()" class="text-[11px] text-slate-400 hover:text-rose-600 underline">Disconnect this device from Firebase</button>
+                    </div>
+                    </div>
+
+                    <div id="backendPanelAppScript" class="hidden">
+                        <div id="asNotConfigured">
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                                <p class="text-xs font-bold text-slate-700 mb-1">1. Paste your Web App URL</p>
+                                <p class="text-[11px] text-slate-500 mb-2">From Apps Script: Deploy &gt; New deployment &gt; Web app. Paste the URL it gives you (ends in <span class="font-mono">/exec</span>).</p>
+                                <input type="text" id="asUrlInput" placeholder="https://script.google.com/macros/s/AKfycb.../exec" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:border-brand-500">
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                                <p class="text-xs font-bold text-slate-700 mb-1">2. Choose a Sync Code</p>
+                                <p class="text-[11px] text-slate-500 mb-2">A shared identifier for this class's data. Share it with students so the Student Portal can find this class (read-only for them).</p>
+                                <input type="text" id="asSyncCodeInput" placeholder="e.g. endurance9-2026-sy" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                            </div>
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                                <p class="text-xs font-bold text-slate-700 mb-1">3. Your Teacher Passcode</p>
+                                <p class="text-[11px] text-slate-500 mb-2">The same passcode you set inside the script (the <span class="font-mono">TEACHER_PASSCODE</span> constant). This device will remember it so you don't retype it each visit.</p>
+                                <input type="password" id="asPasscodeInput" placeholder="Passcode" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-brand-500">
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button onclick="asSaveConfig()" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                    <i class="fa-solid fa-plug"></i> Connect
+                                </button>
+                                <button onclick="fbStartScan()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                    <i class="fa-solid fa-qrcode"></i> Scan QR to Connect
+                                </button>
+                            </div>
+                            <p id="asConfigError" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mt-2"></p>
+                            <details class="mt-4">
+                                <summary class="text-xs font-semibold text-slate-500 cursor-pointer hover:text-slate-700">Don't have this set up yet?</summary>
+                                <ol class="list-decimal pl-4 mt-2 space-y-1 text-[11px] text-slate-600">
+                                    <li>Go to <span class="font-mono">sheets.google.com</span> and create a new blank spreadsheet - name it anything.</li>
+                                    <li>Extensions &gt; Apps Script. Delete any starter code, paste in the script below, and set your own <span class="font-mono">TEACHER_PASSCODE</span> at the top.</li>
+                                    <li>Click Deploy &gt; New deployment &gt; gear icon &gt; Web app. Set "Execute as: Me" and "Who has access: Anyone". Click Deploy and authorize it.</li>
+                                    <li>Copy the Web App URL it gives you (ends in <span class="font-mono">/exec</span>) into Step 1 above.</li>
+                                </ol>
+                                <p class="text-[11px] font-bold text-slate-600 mt-3 mb-1">Apps Script code to paste (Code.gs):</p>
+                                <pre class="bg-slate-900 text-emerald-300 text-[10px] p-3 rounded-lg overflow-x-auto">// Set your own passcode before deploying:
+const TEACHER_PASSCODE = 'CHANGE_ME';
+const SHEET_NAME = 'ClassData';
+
+function getSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.getRange(1, 1, 1, 2).setValues([['sync_code', 'payload']]);
+  }
+  return sheet;
+}
+
+function findRow_(sheet, syncCode) {
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] === syncCode) return i + 1;
+  }
+  return -1;
+}
+
+function doGet(e) {
+  const syncCode = e.parameter.syncCode;
+  if (!syncCode) return jsonOutput_({ error: 'Missing syncCode' });
+  const sheet = getSheet_();
+  const row = findRow_(sheet, syncCode);
+  if (row === -1) return jsonOutput_({ payload: null });
+  return jsonOutput_({ payload: sheet.getRange(row, 2).getValue() });
+}
+
+function doPost(e) {
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return jsonOutput_({ error: 'Bad request body' });
+  }
+  if (body.passcode !== TEACHER_PASSCODE) {
+    return jsonOutput_({ error: 'Wrong passcode' });
+  }
+  if (!body.syncCode || typeof body.payload !== 'string') {
+    return jsonOutput_({ error: 'Missing syncCode or payload' });
+  }
+  const sheet = getSheet_();
+  const row = findRow_(sheet, body.syncCode);
+  if (row === -1) {
+    sheet.appendRow([body.syncCode, body.payload]);
+  } else {
+    sheet.getRange(row, 2).setValue(body.payload);
+  }
+  return jsonOutput_({ ok: true });
+}
+
+function jsonOutput_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+                            </details>
+                        </div>
+
+                        <div id="asConfigured" class="hidden">
+                            <div class="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-4">
+                                <i class="fa-solid fa-circle-check"></i> Connected — Sync Code: <span id="asSyncCodeLabel" class="font-mono font-semibold"></span>
+                            </div>
+
+                            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+                                <p class="text-xs font-bold text-slate-700 mb-1">Connect another device (e.g. your phone)</p>
+                                <p class="text-[11px] text-slate-500 mb-3">Show this QR code and scan it with the app on your other device — it pairs the URL and Sync Code instantly. You'll still need to type your passcode on that device.</p>
+                                <button onclick="asShowPairingQr()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                    <i class="fa-solid fa-qrcode"></i> Show Pairing QR
+                                </button>
+                            </div>
+
+                            <div class="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 mb-3">
+                                <p class="text-xs font-bold text-slate-700 mb-1">Give students a working Student Portal</p>
+                                <p class="text-[11px] text-slate-500 mb-3">Downloads a copy of Student-Portal.html with your connection baked in — students never see or touch any settings. Upload this copy to your site to replace the plain one.</p>
+                                <button onclick="asGeneratePortalFile()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+                                    <i class="fa-solid fa-download"></i> Generate Configured Student Portal
+                                </button>
+                            </div>
+
+                            <button onclick="asDisconnect()" class="text-[11px] text-slate-400 hover:text-rose-600 underline">Disconnect this device from Apps Script</button>
+                        </div>
+                    </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SF2 Monthly Report Setup Modal -->
+    <div id="sf2ReportModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="font-bold text-slate-800">Generate SF2 Report</h3>
+                <button onclick="closeModal('sf2ReportModal')" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Month</label>
+                        <select id="sf2Month" onchange="sf2SuggestSchoolDays()" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                            <option value="0">January</option>
+                            <option value="1">February</option>
+                            <option value="2">March</option>
+                            <option value="3">April</option>
+                            <option value="4">May</option>
+                            <option value="5">June</option>
+                            <option value="6">July</option>
+                            <option value="7">August</option>
+                            <option value="8">September</option>
+                            <option value="9">October</option>
+                            <option value="10">November</option>
+                            <option value="11">December</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Year</label>
+                        <input type="number" id="sf2Year" onchange="sf2SuggestSchoolDays()" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Number of School Days</label>
+                    <input type="number" id="sf2SchoolDays" min="1" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                    <p class="text-[11px] text-slate-400 mt-1">Pre-filled by counting weekdays minus any recorded suspensions for that month - edit if it doesn't match your actual count.</p>
+                </div>
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600">
+                    This info is saved to this class so you only need to enter it once.
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">School ID</label>
+                    <input type="text" id="sf2SchoolId" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Name of School</label>
+                    <input type="text" id="sf2SchoolName" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Section</label>
+                        <input type="text" id="sf2Section" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">School Year</label>
+                        <input type="text" id="sf2SchoolYear" placeholder="e.g. 2025-2026" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Teacher / Adviser Name</label>
+                    <input type="text" id="sf2AdviserName" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">School Head Name</label>
+                    <input type="text" id="sf2HeadName" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                </div>
+                <button onclick="generateSF2Report()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-file-excel"></i> Generate & Download
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gradesheet: Import File Modal -->
+    <div id="gsImportModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="font-bold text-slate-800">Import Grades From File</h3>
+                <button onclick="gsCloseImportModal()" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-600">
+                    Ask the other teacher to use <span class="font-semibold">"Download Backup File"</span> (Class Settings tab) and send you that <code class="bg-white px-1 rounded border">.json</code> file. Nothing here modifies their file or your current class data.
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Backup File (.json)</label>
+                    <input type="file" id="gsFileInput" accept="application/json,.json" onchange="gsHandleFileSelect(event)" class="w-full text-sm border border-slate-300 rounded-lg p-2">
+                </div>
+                <div id="gsFileStepTwo" class="hidden space-y-4 pt-2 border-t border-slate-100">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Which class/subject from that file?</label>
+                        <select id="gsClassSelect" onchange="gsOnClassChange()" class="w-full text-sm border border-slate-300 rounded-lg p-2"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Which grading period?</label>
+                        <select id="gsPeriodSelect" class="w-full text-sm border border-slate-300 rounded-lg p-2"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Column label on the gradesheet</label>
+                        <input type="text" id="gsColumnLabelInput" class="w-full text-sm border border-slate-300 rounded-lg p-2" placeholder="e.g. Mathematics">
+                    </div>
+                    <button onclick="gsAnalyzeImport()" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2.5 rounded-lg text-sm transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-magnifying-glass-chart"></i> Analyze & Preview Merge
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gradesheet: Review & Resolve Conflicts Modal -->
+    <div id="gsReviewModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="font-bold text-slate-800">Review Before Merging</h3>
+                <button onclick="gsCloseReviewModal()" class="text-slate-400 hover:text-slate-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <div class="p-5 space-y-5">
+                <div id="gsReviewSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center"></div>
+                <div id="gsIdentitySection" class="hidden space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-bold text-amber-700 uppercase tracking-wide">Possible Duplicate Students</h4>
+                        <div class="flex gap-1.5">
+                            <button onclick="gsBulkIdentity('merge')" class="text-[11px] font-semibold px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600">Mark all as same student</button>
+                            <button onclick="gsBulkIdentity('separate')" class="text-[11px] font-semibold px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600">Mark all as different</button>
+                        </div>
+                    </div>
+                    <div id="gsIdentityList" class="space-y-2"></div>
+                </div>
+                <div id="gsGradeConflictSection" class="hidden space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-bold text-rose-700 uppercase tracking-wide">Grade Differences</h4>
+                        <div class="flex gap-1.5">
+                            <button onclick="gsBulkGrade('new')" class="text-[11px] font-semibold px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600">Use all imported grades</button>
+                            <button onclick="gsBulkGrade('old')" class="text-[11px] font-semibold px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600">Keep all existing grades</button>
+                        </div>
+                    </div>
+                    <div id="gsGradeConflictList" class="space-y-2"></div>
+                </div>
+            </div>
+            <div class="p-5 border-t border-slate-200 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
+                <button onclick="gsCloseReviewModal()" class="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg">Cancel</button>
+                <button onclick="gsConfirmMerge()" class="px-4 py-2 text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-sm">Confirm Merge</button>
+            </div>
+        </div>
+    </div>
+
     <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-3 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none z-50">
         <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
         <span id="toastMsg" class="text-xs font-medium">Notification message</span>
@@ -2891,7 +3403,8 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                     gradingSystem: 'Quarterly',
                     activePeriod: 'Q1',
                     periodAbsenceLimits: {},
-                    transmutationTable: createDefaultTransmutationTable()
+                    transmutationTable: createDefaultTransmutationTable(),
+                    sf2Info: { schoolId: '', schoolName: '', section: '', schoolYear: '', adviserName: '', schoolHeadName: '' }
                 }
             ],
             currentClassId: 'cls-1',
@@ -2902,17 +3415,440 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             incidents: [],
             merits: [],
             calendarEvents: [],
-            classSuspensions: []
+            classSuspensions: [],
+            gradesheet: { subjects: [], students: [], grades: {} }
         };
 
         let appData = { ...DEFAULT_STATE };
         let activeTab = 'dashboard';
         let activeCategoryFilter = 'all';
+        let gradebookViewMode = 'class'; // 'class' = full matrix, 'individual' = one student at a time
+        let individualViewStudentId = null;
         let reportsSelectedPeriod = null; // null = use class's active period; 'OVERALL' = cumulative average of all periods
         let gradeChartInstance = null;
 
+        // --- Cloud Sync backend selector (Firebase or Google Apps Script - pick one at a time) ---
+        let activeSyncBackend = localStorage.getItem('classhub_sync_backend') || 'firebase';
+
+        function syncSwitchBackend(backend) {
+            activeSyncBackend = backend;
+            localStorage.setItem('classhub_sync_backend', backend);
+            const fbPanel = document.getElementById('backendPanelFirebase');
+            const asPanel = document.getElementById('backendPanelAppScript');
+            const fbTab = document.getElementById('syncTabFirebase');
+            const asTab = document.getElementById('syncTabAppScript');
+            if (fbPanel) fbPanel.classList.toggle('hidden', backend !== 'firebase');
+            if (asPanel) asPanel.classList.toggle('hidden', backend !== 'appscript');
+            if (fbTab) { fbTab.classList.toggle('border-brand-600', backend === 'firebase'); fbTab.classList.toggle('text-brand-700', backend === 'firebase'); fbTab.classList.toggle('border-transparent', backend !== 'firebase'); fbTab.classList.toggle('text-slate-400', backend !== 'firebase'); }
+            if (asTab) { asTab.classList.toggle('border-brand-600', backend === 'appscript'); asTab.classList.toggle('text-brand-700', backend === 'appscript'); asTab.classList.toggle('border-transparent', backend !== 'appscript'); asTab.classList.toggle('text-slate-400', backend !== 'appscript'); }
+        }
+
+        // --- Firebase Cloud Sync (all optional - app works fine local-only without it) ---
+        let fbApp = null, fbAuth = null, fbDb = null, fbUser = null, fbSyncCode = null;
+
+        function fbIsConfigured() {
+            return !!(fbApp && fbSyncCode);
+        }
+        function fbIsReady() {
+            return !!(fbIsConfigured() && fbUser);
+        }
+
+        function fbParseConfigText(text) {
+            const start = text.indexOf('{');
+            const end = text.lastIndexOf('}');
+            if (start === -1 || end === -1 || end <= start) throw new Error('No {...} object found');
+            const objText = text.slice(start, end + 1);
+            // Firebase console snippets use unquoted JS object literal syntax, not strict JSON -
+            // evaluate it as a JS expression rather than JSON.parse.
+            return (new Function('return (' + objText + ')'))();
+        }
+
+        function fbInit(config) {
+            if (fbApp) { try { fbApp.delete(); } catch (e) {} }
+            fbApp = firebase.initializeApp(config);
+            fbAuth = firebase.auth();
+            fbDb = firebase.firestore();
+            fbAuth.onAuthStateChanged(user => {
+                fbUser = user;
+                fbUpdateSettingsUI();
+                if (user) loadFromStorage();
+            });
+        }
+
+        function fbSaveConfig() {
+            const raw = document.getElementById('fbConfigInput').value.trim();
+            const syncCode = document.getElementById('fbSyncCodeInput').value.trim();
+            if (!raw || !syncCode) { showToast('Paste your Firebase config and choose a Sync Code first.'); return; }
+            let config;
+            try {
+                config = fbParseConfigText(raw);
+                if (!config.apiKey || !config.projectId) throw new Error('Missing apiKey/projectId');
+            } catch (e) {
+                showToast('Could not read that config - paste the full snippet from Firebase.');
+                return;
+            }
+            localStorage.setItem('classhub_fb_config', JSON.stringify(config));
+            localStorage.setItem('classhub_fb_synccode', syncCode);
+            fbSyncCode = syncCode;
+            fbInit(config);
+            fbUpdateSettingsUI();
+            showToast('Connected to Firebase. Log in to enable saving.');
+        }
+
+        function fbLoadSavedConfig() {
+            try {
+                const savedConfig = localStorage.getItem('classhub_fb_config');
+                const savedCode = localStorage.getItem('classhub_fb_synccode');
+                if (savedConfig && savedCode) {
+                    fbSyncCode = savedCode;
+                    fbInit(JSON.parse(savedConfig));
+                }
+            } catch (e) {
+                console.log('No saved Firebase config.');
+            }
+            fbUpdateSettingsUI();
+        }
+
+        function fbDisconnect() {
+            if (!confirmDangerousDelete('Disconnect this device from Firebase? Your data stays in the cloud and locally - this only stops this device from syncing.')) return;
+            localStorage.removeItem('classhub_fb_config');
+            localStorage.removeItem('classhub_fb_synccode');
+            if (fbAuth) fbAuth.signOut();
+            fbApp = null; fbAuth = null; fbDb = null; fbUser = null; fbSyncCode = null;
+            fbUpdateSettingsUI();
+            showToast('Disconnected from Firebase.');
+        }
+
+        function fbSignUp() {
+            const email = document.getElementById('fbEmailInput').value.trim();
+            const password = document.getElementById('fbPasswordInput').value;
+            const errEl = document.getElementById('fbAuthError');
+            errEl.classList.add('hidden');
+            fbAuth.createUserWithEmailAndPassword(email, password)
+                .then(() => showToast('Teacher account created and signed in.'))
+                .catch(e => { errEl.textContent = e.message; errEl.classList.remove('hidden'); });
+        }
+
+        function fbSignIn() {
+            const email = document.getElementById('fbEmailInput').value.trim();
+            const password = document.getElementById('fbPasswordInput').value;
+            const errEl = document.getElementById('fbAuthError');
+            errEl.classList.add('hidden');
+            fbAuth.signInWithEmailAndPassword(email, password)
+                .then(() => showToast('Signed in.'))
+                .catch(e => { errEl.textContent = e.message; errEl.classList.remove('hidden'); });
+        }
+
+        function fbSignOutNow() {
+            fbAuth.signOut();
+            showToast('Signed out. This device will stop saving to the cloud until you log back in.');
+        }
+
+        function fbUpdateSettingsUI() {
+            const notConfigured = document.getElementById('fbNotConfigured');
+            const configured = document.getElementById('fbConfigured');
+            const signedOut = document.getElementById('fbSignedOut');
+            const signedIn = document.getElementById('fbSignedIn');
+            if (!notConfigured || !configured) return; // settings tab not rendered yet
+
+            if (fbIsConfigured()) {
+                notConfigured.classList.add('hidden');
+                configured.classList.remove('hidden');
+                document.getElementById('fbProjectIdLabel').textContent = fbApp?.options?.projectId || '--';
+                document.getElementById('fbSyncCodeLabel').textContent = fbSyncCode || '--';
+                if (fbUser) {
+                    signedOut.classList.add('hidden');
+                    signedIn.classList.remove('hidden');
+                    document.getElementById('fbSignedInEmail').textContent = fbUser.email || '';
+                } else {
+                    signedOut.classList.remove('hidden');
+                    signedIn.classList.add('hidden');
+                }
+            } else {
+                notConfigured.classList.remove('hidden');
+                configured.classList.add('hidden');
+            }
+        }
+
+        // --- Google Apps Script Cloud Sync (alternative backend to Firebase - pick one) ---
+        let asUrl = null, asSyncCode = null, asPasscode = null;
+
+        function asIsConfigured() {
+            return !!(asUrl && asSyncCode);
+        }
+        function asIsReady() {
+            return !!(asIsConfigured() && asPasscode);
+        }
+
+        function asSaveConfig() {
+            const url = document.getElementById('asUrlInput').value.trim();
+            const syncCode = document.getElementById('asSyncCodeInput').value.trim();
+            const passcode = document.getElementById('asPasscodeInput').value;
+            const errEl = document.getElementById('asConfigError');
+            errEl.classList.add('hidden');
+            if (!url || !syncCode || !passcode) {
+                errEl.textContent = 'Fill in the Web App URL, a Sync Code, and your passcode.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            if (!/^https:\/\/script\.google\.com\/.*\/exec$/.test(url)) {
+                errEl.textContent = 'That doesn\'t look like an Apps Script Web App URL (should end in /exec).';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            asUrl = url; asSyncCode = syncCode; asPasscode = passcode;
+            localStorage.setItem('classhub_as_url', url);
+            localStorage.setItem('classhub_as_synccode', syncCode);
+            localStorage.setItem('classhub_as_passcode', passcode);
+            asUpdateSettingsUI();
+            showToast('Connected to Apps Script.');
+            loadFromStorage();
+        }
+
+        function asLoadSavedConfig() {
+            asUrl = localStorage.getItem('classhub_as_url');
+            asSyncCode = localStorage.getItem('classhub_as_synccode');
+            asPasscode = localStorage.getItem('classhub_as_passcode');
+            asUpdateSettingsUI();
+        }
+
+        function asDisconnect() {
+            if (!confirmDangerousDelete('Disconnect this device from Apps Script? Your data stays in the Sheet and locally - this only stops this device from syncing.')) return;
+            localStorage.removeItem('classhub_as_url');
+            localStorage.removeItem('classhub_as_synccode');
+            localStorage.removeItem('classhub_as_passcode');
+            asUrl = null; asSyncCode = null; asPasscode = null;
+            asUpdateSettingsUI();
+            showToast('Disconnected from Apps Script.');
+        }
+
+        function asUpdateSettingsUI() {
+            const notConfigured = document.getElementById('asNotConfigured');
+            const configured = document.getElementById('asConfigured');
+            if (!notConfigured || !configured) return;
+            if (asIsConfigured()) {
+                notConfigured.classList.add('hidden');
+                configured.classList.remove('hidden');
+                document.getElementById('asSyncCodeLabel').textContent = asSyncCode || '--';
+            } else {
+                notConfigured.classList.remove('hidden');
+                configured.classList.add('hidden');
+            }
+        }
+
+        async function asCloudGet() {
+            const url = `${asUrl}?syncCode=${encodeURIComponent(asSyncCode)}`;
+            const res = await fetch(url);
+            const data = await res.json();
+            if (data.error) throw new Error(data.error);
+            return data.payload ? JSON.parse(data.payload) : null;
+        }
+
+        async function asCloudSet(payload) {
+            // Content-Type text/plain avoids a CORS preflight that Apps Script Web Apps can't handle -
+            // Apps Script still reads the raw JSON body fine via e.postData.contents either way.
+            const res = await fetch(asUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ syncCode: asSyncCode, passcode: asPasscode, payload })
+            });
+            const data = await res.json();
+            if (data.error) throw new Error(data.error);
+            return data;
+        }
+
+        function asShowPairingQr() {
+            if (!asIsConfigured()) { showToast('Connect Apps Script first.'); return; }
+            qrShowPairing({ backend: 'appscript', url: asUrl, syncCode: asSyncCode });
+        }
+
+        async function asGeneratePortalFile() {
+            if (!asIsConfigured()) { showToast('Connect Apps Script first.'); return; }
+            await generateConfiguredPortalFile({ backend: 'appscript', url: asUrl, syncCode: asSyncCode });
+        }
+
+        // --- QR Pairing (generate on a connected device, scan on a new one) - works for either backend ---
+        function fbShowPairingQr() {
+            if (!fbIsConfigured()) { showToast('Connect Firebase first.'); return; }
+            qrShowPairing({ backend: 'firebase', config: fbApp.options, syncCode: fbSyncCode });
+        }
+
+        function qrShowPairing(payload) {
+            const text = JSON.stringify(payload);
+            const container = document.getElementById('fbPairingQrContainer');
+            container.innerHTML = '';
+            try {
+                let qr = null;
+                for (let typeNumber = 6; typeNumber <= 40 && !qr; typeNumber++) {
+                    try {
+                        const candidate = qrcode(typeNumber, 'M');
+                        candidate.addData(text);
+                        candidate.make();
+                        qr = candidate;
+                    } catch (e) { /* try a larger type number */ }
+                }
+                if (!qr) throw new Error('Data too large for a QR code');
+                container.innerHTML = qr.createImgTag(4, 8);
+                openModal('fbPairingQrModal');
+            } catch (e) {
+                console.error(e);
+                showToast('Could not generate a pairing QR code.');
+            }
+        }
+
+        let fbScanStream = null;
+
+        async function fbStartScan() {
+            openModal('fbScanQrModal');
+            const video = document.getElementById('fbScanVideo');
+            try {
+                fbScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = fbScanStream;
+                await video.play();
+                requestAnimationFrame(fbScanTick);
+            } catch (e) {
+                showToast('Could not access the camera - check your browser permissions.');
+                closeModal('fbScanQrModal');
+            }
+        }
+
+        function fbStopScan() {
+            if (fbScanStream) {
+                fbScanStream.getTracks().forEach(t => t.stop());
+                fbScanStream = null;
+            }
+            closeModal('fbScanQrModal');
+        }
+
+        function fbScanTick() {
+            const modal = document.getElementById('fbScanQrModal');
+            if (!modal || modal.classList.contains('hidden')) return; // scanning was stopped
+            const video = document.getElementById('fbScanVideo');
+            const canvas = document.getElementById('fbScanCanvas');
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+                if (code && code.data) {
+                    fbHandleScannedPayload(code.data);
+                    return;
+                }
+            }
+            requestAnimationFrame(fbScanTick);
+        }
+
+        function fbHandleScannedPayload(text) {
+            try {
+                const parsed = JSON.parse(text);
+                const backend = parsed.backend || 'firebase'; // older QR codes had no backend field
+
+                if (backend === 'appscript') {
+                    if (!parsed.url || !parsed.syncCode) throw new Error('Not a pairing code');
+                    localStorage.setItem('classhub_as_url', parsed.url);
+                    localStorage.setItem('classhub_as_synccode', parsed.syncCode);
+                    asUrl = parsed.url; asSyncCode = parsed.syncCode;
+                    activeSyncBackend = 'appscript';
+                    localStorage.setItem('classhub_sync_backend', 'appscript');
+                    syncSwitchBackend('appscript');
+                    asUpdateSettingsUI();
+                    fbStopScan();
+                    showToast('Paired! Enter your teacher passcode to start syncing on this device.');
+                } else {
+                    if (!parsed.config || !parsed.syncCode) throw new Error('Not a pairing code');
+                    localStorage.setItem('classhub_fb_config', JSON.stringify(parsed.config));
+                    localStorage.setItem('classhub_fb_synccode', parsed.syncCode);
+                    fbSyncCode = parsed.syncCode;
+                    fbInit(parsed.config);
+                    activeSyncBackend = 'firebase';
+                    localStorage.setItem('classhub_sync_backend', 'firebase');
+                    syncSwitchBackend('firebase');
+                    fbUpdateSettingsUI();
+                    fbStopScan();
+                    showToast('Paired! Log in with your teacher passcode to start syncing on this device.');
+                }
+            } catch (e) {
+                showToast('That QR code was not a valid pairing code.');
+            }
+        }
+
+        async function fbGeneratePortalFile() {
+            if (!fbIsConfigured()) { showToast('Connect Firebase first.'); return; }
+            await generateConfiguredPortalFile({ backend: 'firebase', config: fbApp.options, syncCode: fbSyncCode });
+        }
+
+        async function generateConfiguredPortalFile(payload) {
+            try {
+                const res = await fetch('./Student-Portal.html');
+                if (!res.ok) throw new Error('Could not fetch Student-Portal.html');
+                let html = await res.text();
+                const configPayload = JSON.stringify({ __configured__: true, ...payload });
+                const replaced = html.replace(
+                    /<script id="embeddedFbConfig" type="application\/json">[\s\S]*?<\/script>/,
+                    () => `<script id="embeddedFbConfig" type="application/json">${configPayload}<\/script>`
+                );
+                if (replaced === html) throw new Error('Placeholder not found in Student-Portal.html');
+                const blob = new Blob([replaced], { type: 'text/html' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'Student-Portal.html';
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('Downloaded! Upload this file to your site to replace the plain Student-Portal.html.');
+            } catch (e) {
+                console.error(e);
+                showToast('Could not generate the file - make sure Student-Portal.html is hosted in the same folder as this app, then try again.');
+            }
+        }
+
+        async function fbCloudGet() {
+            const snap = await fbDb.collection('classSync').doc(fbSyncCode).get();
+            if (!snap.exists) return null;
+            const data = snap.data();
+            return data && data.payload ? JSON.parse(data.payload) : null;
+        }
+
+        async function fbCloudSet(payload) {
+            const docRef = fbDb.collection('classSync').doc(fbSyncCode);
+            const snap = await docRef.get();
+            if (!snap.exists) {
+                await docRef.set({ ownerUid: fbUser.uid, payload, updatedAt: Date.now() });
+            } else {
+                await docRef.update({ payload, updatedAt: Date.now() });
+            }
+        }
+
+        // --- Generic dispatch: routes to whichever backend is currently active ---
+        function cloudBackendIsReady() {
+            if (activeSyncBackend === 'appscript') return asIsReady();
+            return fbIsReady();
+        }
+        async function cloudGetActive() {
+            if (activeSyncBackend === 'appscript') return asCloudGet();
+            return fbCloudGet();
+        }
+        async function cloudSetActive(payload) {
+            if (activeSyncBackend === 'appscript') return asCloudSet(payload);
+            return fbCloudSet(payload);
+        }
+
+        // --- PWA: register service worker for offline app-shell support ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {
+                    console.log('Service worker registration failed - app still works online.');
+                });
+            });
+        }
+
         // --- Initialization ---
         window.addEventListener('load', async () => {
+            fbLoadSavedConfig();
+            asLoadSavedConfig();
+            syncSwitchBackend(activeSyncBackend);
             await loadFromStorage();
             if (appData.classes.length === 0) {
                 appData = { ...DEFAULT_STATE };
@@ -2932,12 +3868,17 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         });
 
         // --- Storage Helpers (cloud-synced when available, always backed by local fallback) ---
-        const CLOUD_STORAGE_AVAILABLE = typeof window.storage !== 'undefined'
-            && typeof window.storage.set === 'function'
-            && typeof window.storage.get === 'function';
+        function CLOUD_STORAGE_AVAILABLE_FN() { return cloudBackendIsReady(); }
+
+        // Two dots show the same sync state - one in the bottom banner, one on the Cloud Sync nav item.
+        function setSyncDotState(className, title) {
+            ['syncStatusDot', 'navSyncStatusDot'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) { el.className = className; el.title = title; }
+            });
+        }
 
         async function saveToStorage() {
-            const dot = document.getElementById('syncStatusDot');
             appData._savedAt = Date.now();
             const payload = JSON.stringify(appData);
 
@@ -2948,17 +3889,21 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 console.error("Local save failed", e);
             }
 
-            if (!CLOUD_STORAGE_AVAILABLE) {
-                if (dot) dot.className = 'fa-solid fa-hard-drive text-slate-400';
+            const anyBackendConfigured = fbIsConfigured() || asIsConfigured();
+            if (!CLOUD_STORAGE_AVAILABLE_FN()) {
+                setSyncDotState(
+                    anyBackendConfigured ? 'fa-solid fa-cloud-arrow-up text-amber-500' : 'fa-solid fa-hard-drive text-slate-400',
+                    anyBackendConfigured ? 'Connected but not logged in - open Cloud Sync in the sidebar to log in' : 'Saved to this device only'
+                );
                 return;
             }
 
             try {
-                await window.storage.set('classhub_data_v1', payload, false);
-                if (dot) dot.className = 'fa-solid fa-cloud-check text-emerald-500';
+                await cloudSetActive(payload);
+                setSyncDotState('fa-solid fa-cloud-check text-emerald-500', 'Synced - accessible on phone and computer');
             } catch (e) {
                 console.error("Cloud storage save failed, but data is saved locally", e);
-                if (dot) dot.className = 'fa-solid fa-hard-drive text-slate-400';
+                setSyncDotState('fa-solid fa-triangle-exclamation text-amber-500', 'Cloud save failed - data is still safe on this device');
             }
         }
 
@@ -2989,10 +3934,9 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 console.log("No usable local data found.");
             }
 
-            if (CLOUD_STORAGE_AVAILABLE) {
+            if (CLOUD_STORAGE_AVAILABLE_FN()) {
                 try {
-                    const result = await window.storage.get('classhub_data_v1', false);
-                    if (result && result.value) cloudData = JSON.parse(result.value);
+                    cloudData = await cloudGetActive();
                 } catch (e) {
                     console.log("No usable cloud data found.");
                 }
@@ -3092,6 +4036,9 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         // instead of staying locked to this browser's local storage.
         function downloadPortableCopy() {
             appData._savedAt = Date.now();
+            // Guards against a literal "</script" inside any text field (a note, a remark) from
+            // prematurely closing the tag when the browser re-parses the downloaded file - "\/" is
+            // still valid JSON (an escaped solidus), so this round-trips through JSON.parse correctly.
             const dataJson = JSON.stringify(appData).replace(/<\/script/gi, '<\\/script');
 
             // Snapshot a clean, canonical view (dashboard tab, no modals open) so the exported file
@@ -3103,15 +4050,19 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             openModals.forEach(m => m.classList.add('hidden'));
             switchTab('dashboard');
 
-            let html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-            // Use a function replacer (not a string) so any literal "$" sequences in the gradebook
-            // data (fees, notes, etc.) are never misread as replace() backreference patterns like
-            // $&, $$, $1 - a string replacer here would silently corrupt or truncate the embedded data.
-            html = html.replace(
-                /<script id="embeddedAppData" type="application\/json">[\s\S]*?<\/script>/,
-                () => `<script id="embeddedAppData" type="application/json">${dataJson}<\/script>`
-            );
+            // Write the real data directly into the embedded-data element BEFORE serializing, then
+            // put the placeholder back right after. This must be a direct DOM mutation rather than a
+            // find-and-replace over the serialized HTML string: this very function's own source code
+            // contains the literal text "<script id="embeddedAppData"...>", so a text-based replace()
+            // over the whole page (which includes this function's own code as plain text) matches that
+            // occurrence first and silently deletes everything between it and the real tag instead.
+            const embeddedEl = document.getElementById('embeddedAppData');
+            const previousEmbeddedText = embeddedEl.textContent;
+            embeddedEl.textContent = dataJson;
 
+            const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+
+            embeddedEl.textContent = previousEmbeddedText;
             switchTab(previousActiveTab);
             openModals.forEach(m => m.classList.remove('hidden'));
 
@@ -3136,12 +4087,20 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             if (!Array.isArray(appData.merits)) appData.merits = [];
             if (!Array.isArray(appData.calendarEvents)) appData.calendarEvents = [];
             if (!Array.isArray(appData.classSuspensions)) appData.classSuspensions = [];
+            appData.classSuspensions.forEach(s => { if (!s.type) s.type = 'Suspension'; });
+            if (!appData.gradesheet || typeof appData.gradesheet !== 'object') appData.gradesheet = { subjects: [], students: [], grades: {} };
+            if (!Array.isArray(appData.gradesheet.subjects)) appData.gradesheet.subjects = [];
+            if (!Array.isArray(appData.gradesheet.students)) appData.gradesheet.students = [];
+            if (!appData.gradesheet.grades || typeof appData.gradesheet.grades !== 'object') appData.gradesheet.grades = {};
             (appData.classes || []).forEach(c => {
                 if (!c.gradingSystem) c.gradingSystem = 'Quarterly';
                 if (!c.activePeriod) c.activePeriod = 'Q1';
                 if (!c.periodAbsenceLimits || typeof c.periodAbsenceLimits !== 'object') c.periodAbsenceLimits = {};
                 if (!Array.isArray(c.transmutationTable) || c.transmutationTable.length === 0) {
                     c.transmutationTable = createDefaultTransmutationTable();
+                }
+                if (!c.sf2Info || typeof c.sf2Info !== 'object') {
+                    c.sf2Info = { schoolId: '', schoolName: '', section: '', schoolYear: '', adviserName: '', schoolHeadName: '' };
                 }
                 // Older versions stored school-day totals and derived a 20% failure limit.
                 // Do not carry those derived limits forward: the teacher must set the limit explicitly.
@@ -3231,6 +4190,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             document.getElementById('currentClassName').textContent = currentClass.name;
             document.getElementById('currentClassSubject').textContent = currentClass.subject;
             document.getElementById('currentClassMeta').textContent = `${currentClass.gradeLevel || 'General'} • ${currentClass.term || 'Current Term'}`;
+            document.getElementById('mobileHeaderClassName').textContent = currentClass.name;
             
             const currentStudents = getStudentsForCurrentClass();
             document.getElementById('navStudentCount').textContent = currentStudents.length;
@@ -3412,6 +4372,15 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         }
 
         // --- Tab Switching Navigation ---
+        function openMobileSidebar() {
+            document.getElementById('primarySidebar').classList.remove('-translate-x-full');
+            document.getElementById('sidebarBackdrop').classList.remove('hidden');
+        }
+        function closeMobileSidebar() {
+            document.getElementById('primarySidebar').classList.add('-translate-x-full');
+            document.getElementById('sidebarBackdrop').classList.add('hidden');
+        }
+
         function toggleNavCollapse() {
             const nav = document.getElementById('primaryNav');
             const icon = document.querySelector('#navCollapseToggle i');
@@ -3447,6 +4416,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             }
 
             renderActiveTab();
+            if (window.innerWidth < 768) closeMobileSidebar();
         }
 
         function renderActiveTab() {
@@ -3459,6 +4429,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             else if (activeTab === 'merits') renderMeritsTab();
             else if (activeTab === 'reports') renderReports();
             else if (activeTab === 'transmutation') renderTransmutationTable();
+            else if (activeTab === 'gradesheet') renderGradesheetTab();
             else if (activeTab === 'settings') { renderCalendarTab(); }
         }
 
@@ -3503,6 +4474,12 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
 
         function getAssessmentsForCurrentClass() {
             return appData.assessments.filter(a => a.classId === appData.currentClassId);
+        }
+
+        // "All Tasks" view (and any unfiltered assessment listing) always groups in this fixed order.
+        const ASSESSMENT_CATEGORY_ORDER = ['Quiz', 'Performance', 'Exam'];
+        function sortAssessmentsByCategory(list) {
+            return [...list].sort((a, b) => ASSESSMENT_CATEGORY_ORDER.indexOf(a.category) - ASSESSMENT_CATEGORY_ORDER.indexOf(b.category));
         }
 
         function calculateStudentCategoryPercentage(studentId, category, period) {
@@ -4010,56 +4987,65 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             }
 
             renderCalendarEventList();
-            renderSuspensionList();
         }
 
+        const SUSPENSION_TYPE_STYLES = {
+            Holiday: 'bg-rose-100 text-rose-700 border-rose-200',
+            Suspension: 'bg-amber-100 text-amber-700 border-amber-200'
+        };
+
+        // Unified list: regular calendar events plus every declared holiday/suspension relevant to
+        // the current class, merged into one date-sorted feed.
         function renderCalendarEventList() {
             const listEl = document.getElementById('calendarEventList');
-            const sorted = [...appData.calendarEvents].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-
-            if (sorted.length === 0) {
-                listEl.innerHTML = `<p class="text-xs text-slate-400 py-2 text-center">No events added yet. Click any day on the calendar to add one.</p>`;
-                return;
-            }
-
-            listEl.innerHTML = sorted.map(ev => `
-                <div onclick="editCalendarEvent('${ev.id}')" class="flex items-center justify-between px-3 py-2 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-100 cursor-pointer transition">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="text-xs font-mono text-slate-400 flex-shrink-0">${ev.date}</span>
-                        <span class="text-sm font-medium text-slate-700 truncate">${ev.title}</span>
-                    </div>
-                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex-shrink-0 ${EVENT_TYPE_STYLES[ev.type] || EVENT_TYPE_STYLES.Event}">${ev.type}</span>
-                </div>
-            `).join('');
-        }
-
-
-        // --- Holidays / Class Suspensions List (Settings tab, merged into the main School Calendar) ---
-        function renderSuspensionList() {
-            const container = document.getElementById('suspensionListContainer');
-            if (!container) return;
-
             const currentClassId = appData.currentClassId;
-            const relevant = appData.classSuspensions
-                .filter(s => s.applyScope === 'all' || s.classId === currentClassId)
-                .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
-            if (relevant.length === 0) {
-                container.innerHTML = `<p class="text-xs text-slate-400 py-2 text-center">No holidays or suspensions declared yet.</p>`;
+            const eventItems = appData.calendarEvents.map(ev => ({
+                kind: 'event',
+                date: ev.date,
+                id: ev.id,
+                title: ev.title,
+                badge: ev.type,
+                badgeClass: EVENT_TYPE_STYLES[ev.type] || EVENT_TYPE_STYLES.Event,
+                rowClass: 'bg-slate-50 hover:bg-slate-100 border-slate-100'
+            }));
+
+            const suspensionItems = appData.classSuspensions
+                .filter(s => s.applyScope === 'all' || s.classId === currentClassId)
+                .map(s => ({
+                    kind: 'suspension',
+                    date: s.date,
+                    id: s.id,
+                    title: s.label || (s.type === 'Holiday' ? 'Holiday' : 'Class Suspension'),
+                    badge: s.type === 'Holiday' ? 'Holiday' : 'Suspension',
+                    badgeClass: SUSPENSION_TYPE_STYLES[s.type] || SUSPENSION_TYPE_STYLES.Suspension,
+                    scopeBadge: s.applyScope === 'all' ? 'All Classes' : 'This Class',
+                    rowClass: 'bg-amber-50/60 hover:bg-amber-50 border-amber-100'
+                }));
+
+            const merged = [...eventItems, ...suspensionItems].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+            if (merged.length === 0) {
+                listEl.innerHTML = `<p class="text-xs text-slate-400 py-2 text-center">No events, holidays, or suspensions added yet. Click any day on the calendar to add one.</p>`;
                 return;
             }
 
-            container.innerHTML = relevant.map(s => `
-                <div onclick="openSuspensionModal('${s.date}')" class="flex items-center justify-between px-3 py-2 bg-amber-50/60 hover:bg-amber-50 rounded-lg border border-amber-100 cursor-pointer transition">
+            listEl.innerHTML = merged.map(item => {
+                const clickHandler = item.kind === 'event' ? `editCalendarEvent('${item.id}')` : `openSuspensionModal('${item.date}')`;
+                const scopePill = item.scopeBadge ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex-shrink-0 ${item.scopeBadge === 'All Classes' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200'}">${item.scopeBadge}</span>` : '';
+                return `
+                <div onclick="${clickHandler}" class="flex items-center justify-between px-3 py-2 rounded-lg border cursor-pointer transition gap-2 ${item.rowClass}">
                     <div class="flex items-center gap-2.5 min-w-0">
-                        <span class="text-xs font-mono text-slate-400 flex-shrink-0">${s.date}</span>
-                        <span class="text-sm font-medium text-slate-700 truncate">${s.label || 'Holiday / Suspension'}</span>
+                        <span class="text-xs font-mono text-slate-400 flex-shrink-0">${item.date}</span>
+                        <span class="text-sm font-medium text-slate-700 truncate">${item.title}</span>
                     </div>
-                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex-shrink-0 ${s.applyScope === 'all' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200'}">
-                        ${s.applyScope === 'all' ? 'All Classes' : 'This Class'}
-                    </span>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full border ${item.badgeClass}">${item.badge}</span>
+                        ${scopePill}
+                    </div>
                 </div>
-            `).join('');
+            `;
+            }).join('');
         }
 
         function openSuspensionModal(dateStr) {
@@ -4073,12 +5059,14 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             if (existing) {
                 document.getElementById('editingSuspensionId').value = existing.id;
                 document.getElementById('suspensionModalTitle').textContent = 'Edit Holiday / Suspension';
+                document.getElementById('suspensionType').value = existing.type || 'Suspension';
                 document.getElementById('suspensionLabel').value = existing.label || '';
                 document.getElementById('suspensionApplyScope').value = existing.applyScope;
                 document.getElementById('suspensionDeleteBtn').classList.remove('hidden');
             } else {
                 document.getElementById('editingSuspensionId').value = '';
                 document.getElementById('suspensionModalTitle').textContent = 'Declare Holiday / Suspension';
+                document.getElementById('suspensionType').value = 'Suspension';
                 document.getElementById('suspensionLabel').value = '';
                 document.getElementById('suspensionApplyScope').value = 'this';
                 document.getElementById('suspensionDeleteBtn').classList.add('hidden');
@@ -4110,6 +5098,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             e.preventDefault();
             const editingId = document.getElementById('editingSuspensionId').value;
             const date = document.getElementById('suspensionDate').value;
+            const type = document.getElementById('suspensionType').value;
             const label = document.getElementById('suspensionLabel').value.trim();
             const applyScope = document.getElementById('suspensionApplyScope').value;
             const currentClassId = appData.currentClassId;
@@ -4119,22 +5108,24 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 const entry = appData.classSuspensions.find(s => s.id === editingId);
                 if (entry) {
                     entry.date = date;
+                    entry.type = type;
                     entry.label = label;
                     entry.applyScope = applyScope;
                     entry.classId = effectiveClassId;
                 }
                 const cleared = clearAttendanceForSuspension(date, applyScope, effectiveClassId);
-                showToast(cleared > 0 ? `Suspension updated. Cleared attendance for ${cleared} student(s) on this date.` : 'Suspension updated.');
+                showToast(cleared > 0 ? `${type} updated. Cleared attendance for ${cleared} student(s) on this date.` : `${type} updated.`);
             } else {
                 appData.classSuspensions.push({
                     id: 'susp-' + Date.now(),
                     date,
+                    type,
                     label,
                     applyScope,
                     classId: effectiveClassId
                 });
                 const cleared = clearAttendanceForSuspension(date, applyScope, effectiveClassId);
-                const scopeMsg = applyScope === 'all' ? 'Declared for all classes.' : 'Declared for this class.';
+                const scopeMsg = applyScope === 'all' ? `${type} declared for all classes.` : `${type} declared for this class.`;
                 showToast(cleared > 0 ? `${scopeMsg} Cleared attendance for ${cleared} student(s) on this date.` : scopeMsg);
             }
 
@@ -5052,14 +6043,18 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             reader.readAsDataURL(file);
         }
 
-        function clearStudentPhoto() {
-            const hasPhoto = !!document.getElementById('newStudentPhoto').value;
-            if (hasPhoto && !confirmDangerousDelete('Remove this student\'s photo?')) return;
+        function resetStudentPhotoFields() {
             document.getElementById('newStudentPhoto').value = '';
             document.getElementById('studentPhotoInput').value = '';
             document.getElementById('studentCameraInput').value = '';
             document.getElementById('studentPhotoPreview').classList.add('hidden');
             document.getElementById('studentPhotoInitials').classList.remove('hidden');
+        }
+
+        function clearStudentPhoto() {
+            const hasPhoto = !!document.getElementById('newStudentPhoto').value;
+            if (hasPhoto && !confirmDangerousDelete('Remove this student\'s photo?')) return;
+            resetStudentPhotoFields();
         }
 
         function setStudentPhotoModalPreview(student) {
@@ -5071,7 +6066,10 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
                 document.getElementById('studentPhotoPreview').classList.remove('hidden');
                 document.getElementById('studentPhotoInitials').classList.add('hidden');
             } else {
-                clearStudentPhoto();
+                // Silently reset - this runs every time the modal opens for a student with no photo,
+                // so it must never trigger the "remove photo?" confirmation (that's reserved for an
+                // explicit click on the Remove Photo link, handled by clearStudentPhoto() above).
+                resetStudentPhotoFields();
             }
         }
 
@@ -5145,7 +6143,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             document.getElementById('newStudentNumber').value = '';
             document.getElementById('newStudentFirst').value = '';
             document.getElementById('newStudentLast').value = '';
-            clearStudentPhoto();
+            resetStudentPhotoFields();
 
             updateHeaderUI();
             renderActiveTab();
@@ -5576,55 +6574,117 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             showToast('Transmutation table reset to default.');
         }
 
-        function renderTransmutedGradeSection() {
-            const tbody = document.getElementById('transmutedGradebookTableBody');
-            if (!tbody) return;
-            const cls = getCurrentClass();
-            const activePeriod = getActivePeriod(cls);
-            const students = getOrderedStudentsForCurrentClass();
-
-            if (students.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" class="py-8 px-4 text-center text-slate-400 text-xs">Add students to see transmuted final grades.</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = '';
-            groupStudentsByGender(students).forEach(group => {
-                const groupRow = document.createElement('tr');
-                groupRow.innerHTML = `
-                    <td colspan="4" class="py-2 px-4 bg-slate-100 text-xs font-bold text-slate-600 uppercase tracking-wider border-y border-slate-200">
-                        ${group.label} <span class="font-normal text-slate-400">(${group.students.length})</span>
-                    </td>
-                `;
-                tbody.appendChild(groupRow);
-
-                group.students.forEach(student => {
-                    const grades = calculateStudentFinalGrade(student.id, activePeriod);
-                    const status = getStudentOverallStatus(student.id, grades.finalGrade, activePeriod);
-                    const tr = document.createElement('tr');
-                    tr.className = 'hover:bg-slate-50 transition';
-                    tr.innerHTML = `
-                        <td class="py-2.5 px-4 font-semibold text-slate-800">
-                            <div class="flex items-center gap-2.5">
-                                <div class="w-7 h-7 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center text-[9px] font-bold overflow-hidden flex-shrink-0">
-                                    ${student.photo ? `<img src="${student.photo}" class="w-full h-full object-cover" alt="">` : `${((student.firstName||'?')[0]||'')}${((student.lastName||'?')[0]||'')}`.toUpperCase()}
-                                </div>
-                                <span>${student.lastName}, ${student.firstName}</span>
-                            </div>
-                        </td>
-                        <td class="py-2.5 px-4 text-center font-mono text-slate-600">${grades.weightedGrade.toFixed(2)}%</td>
-                        <td class="py-2.5 px-4 text-center font-bold text-brand-700">${formatGrade(grades.finalGrade)}%</td>
-                        <td class="py-2.5 px-4 text-center">
-                            <span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold ${status.passing ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">${status.label}</span>
-                        </td>
-                    `;
-                    tbody.appendChild(tr);
-                });
+        function setGradebookViewMode(mode) {
+            gradebookViewMode = mode;
+            document.querySelectorAll('.gb-view-btn').forEach(btn => {
+                btn.className = 'gb-view-btn px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 flex items-center gap-1.5';
             });
+            const activeBtn = document.getElementById(`gb-view-${mode}`);
+            if (activeBtn) activeBtn.className = 'gb-view-btn px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-800 shadow-sm flex items-center gap-1.5';
+
+            document.getElementById('gbClassViewContainer').classList.toggle('hidden', mode !== 'class');
+            document.getElementById('gbIndividualViewContainer').classList.toggle('hidden', mode !== 'individual');
+            document.getElementById('gbIndividualStudentSwitcher').classList.toggle('hidden', mode !== 'individual');
+
+            renderGradebook();
+        }
+
+        function gbIndividualSelectStudent(studentId) {
+            individualViewStudentId = studentId;
+            renderGradebook();
+        }
+
+        function gbIndividualStepStudent(direction) {
+            const students = getOrderedStudentsForCurrentClass();
+            if (students.length === 0) return;
+            const currentIndex = students.findIndex(s => s.id === individualViewStudentId);
+            let nextIndex = (currentIndex === -1 ? 0 : currentIndex + direction);
+            if (nextIndex < 0) nextIndex = students.length - 1;
+            if (nextIndex >= students.length) nextIndex = 0;
+            individualViewStudentId = students[nextIndex].id;
+            renderGradebook();
         }
 
         function renderGradebook() {
             renderGradebookPeriodSwitcher();
+            if (gradebookViewMode === 'individual') {
+                renderIndividualGradebookView();
+            } else {
+                renderClassGradebookView();
+            }
+        }
+
+        function renderIndividualGradebookView() {
+            const cls = getCurrentClass();
+            const activePeriod = getActivePeriod(cls);
+            const students = getOrderedStudentsForCurrentClass();
+            let assessments = getAssessmentsForCurrentClass().filter(a => (a.period || activePeriod) === activePeriod);
+            if (activeCategoryFilter !== 'all') {
+                assessments = assessments.filter(a => a.category === activeCategoryFilter);
+            }
+            assessments = sortAssessmentsByCategory(assessments);
+
+            const select = document.getElementById('gbIndividualStudentSelect');
+            if (students.length === 0) {
+                select.innerHTML = '<option>No students in this class yet</option>';
+                document.getElementById('gbIndividualSummary').innerHTML = '<p class="text-sm text-slate-400">Add students to this class first.</p>';
+                document.getElementById('gbIndividualScoresList').innerHTML = '';
+                return;
+            }
+
+            if (!individualViewStudentId || !students.some(s => s.id === individualViewStudentId)) {
+                individualViewStudentId = students[0].id;
+            }
+            select.innerHTML = students.map(s => `<option value="${s.id}" ${s.id === individualViewStudentId ? 'selected' : ''}>${s.lastName}, ${s.firstName}</option>`).join('');
+
+            const student = students.find(s => s.id === individualViewStudentId);
+            const grades = calculateStudentFinalGrade(student.id);
+
+            document.getElementById('gbIndividualSummary').innerHTML = `
+                <div class="w-14 h-14 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center text-base font-bold overflow-hidden flex-shrink-0">
+                    ${student.photo ? `<img src="${student.photo}" class="w-full h-full object-cover" alt="">` : `${((student.firstName||'?')[0]||'')}${((student.lastName||'?')[0]||'')}`.toUpperCase()}
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="font-bold text-slate-800 truncate">${student.lastName}, ${student.firstName}</p>
+                    <p class="text-xs text-slate-500">${student.studentNumber || ''}</p>
+                </div>
+                <div class="text-right flex-shrink-0">
+                    <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Weighted Grade</p>
+                    <p class="text-xl font-bold ${grades.weightedGrade >= 75 ? 'text-slate-800' : 'text-rose-600'}">${grades.weightedGrade.toFixed(1)}%</p>
+                </div>
+            `;
+
+            const listEl = document.getElementById('gbIndividualScoresList');
+            if (assessments.length === 0) {
+                listEl.innerHTML = '<p class="text-sm text-slate-400 text-center py-6">No assessments in this filter yet.</p>';
+                return;
+            }
+
+            const catLabels = { Quiz: 'Written Works', Performance: 'Performance Tasks', Exam: 'Examinations' };
+            listEl.innerHTML = assessments.map(a => {
+                const scoreKey = `${student.id}_${a.id}`;
+                const scoreVal = appData.scores[scoreKey] !== undefined ? appData.scores[scoreKey] : '';
+                return `
+                    <div class="flex items-center gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50/60 transition">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-slate-800 truncate">${a.title}</p>
+                            <p class="text-[11px] text-slate-500">
+                                <span class="px-1.5 py-0.5 rounded bg-slate-100">${catLabels[a.category] || a.category}</span>
+                                <span class="ml-1">Max: ${a.maxScore}</span>
+                            </p>
+                        </div>
+                        <input type="number" step="0.1" min="0" max="${a.maxScore}"
+                            value="${scoreVal}"
+                            data-student="${student.id}"
+                            data-assess="${a.id}"
+                            placeholder="--"
+                            class="grade-input w-24 px-2 py-2 text-center font-mono text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-brand-500 transition">
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderClassGradebookView() {
             const cls = getCurrentClass();
             const activePeriod = getActivePeriod(cls);
             const students = getOrderedStudentsForCurrentClass();
@@ -5633,6 +6693,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             if (activeCategoryFilter !== 'all') {
                 assessments = assessments.filter(a => a.category === activeCategoryFilter);
             }
+            assessments = sortAssessmentsByCategory(assessments);
 
             const headerRow = document.getElementById('gradebookHeaderRow');
             const tbody = document.getElementById('gradebookTableBody');
@@ -5831,7 +6892,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
 
             saveToStorage();
             renderActiveTab();
-            showToast('Scores matrix saved!');
+            showToast('Scores saved!');
         }
 
         function deleteAssessment(assessId) {
@@ -5994,7 +7055,6 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
         }
 
         function renderReports() {
-            renderTransmutedGradeSection();
             const currentClass = getCurrentClass();
             const students = getOrderedStudentsForCurrentClass();
             const weights = currentClass.weights || { Quiz: 30, Performance: 50, Exam: 20 };
@@ -6353,7 +7413,7 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             showToast('E-Class Record Excel file downloaded!');
         }
 
-        // --- Google Sheets Export Generator ---
+        // --- Excel Export / Import (Students, Assessments, Scores, Attendance) ---
         function downloadCSVFile(filename, content) {
             const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
             const url = window.URL.createObjectURL(blob);
@@ -6364,74 +7424,925 @@ img,svg{display:block;vertical-align:middle;max-width:100%}
             window.URL.revokeObjectURL(url);
         }
 
-        function exportSheetsStudents() {
+        function exportToExcel() {
+            const cls = getCurrentClass();
+            if (!cls) { showToast('Select a class first.'); return; }
+
             const students = getStudentsForCurrentClass();
-            let csv = "Student_ID,Class_ID,Student_Number,First_Name,Last_Name,Gender,Attendance_Rate,Final_Grade\n";
+            const assessments = getAssessmentsForCurrentClass();
+
+            const studentsAOA = [["Student_ID", "Class_ID", "Student_Number", "First_Name", "Last_Name", "Gender", "Attendance_Rate", "Final_Grade"]];
             students.forEach(s => {
                 const g = calculateStudentFinalGrade(s.id);
                 const att = calculateStudentAttendanceStats(s.id);
-                csv += `"${s.id}","${s.classId}","${s.studentNumber || ''}","${s.firstName}","${s.lastName}","${s.gender || ''}",${att.toFixed(1)},${g.finalGrade.toFixed(1)}\n`;
+                studentsAOA.push([s.id, s.classId, s.studentNumber || '', s.firstName, s.lastName, s.gender || '', Number(att.toFixed(1)), Number(g.finalGrade.toFixed(1))]);
             });
-            downloadCSVFile("Students.csv", csv);
-            showToast("Exported Students.csv");
-        }
 
-        function exportSheetsAssessments() {
-            const assessments = getAssessmentsForCurrentClass();
-            let csv = "Assessment_ID,Class_ID,Title,Category,Max_Score,Date_Given\n";
+            const assessmentsAOA = [["Assessment_ID", "Class_ID", "Title", "Category", "Max_Score", "Date_Given"]];
             assessments.forEach(a => {
-                csv += `"${a.id}","${a.classId}","${a.title}","${a.category}",${a.maxScore},"${a.dateGiven || ''}"\n`;
+                assessmentsAOA.push([a.id, a.classId, a.title, a.category, a.maxScore, a.dateGiven || '']);
             });
-            downloadCSVFile("Assessments.csv", csv);
-            showToast("Exported Assessments.csv");
-        }
 
-        function exportSheetsScores() {
-            const students = getStudentsForCurrentClass();
-            const assessments = getAssessmentsForCurrentClass();
-            let csv = "Score_ID,Student_ID,Assessment_ID,Score_Earned,Max_Score,Percentage\n";
-            let count = 1;
-
+            const scoresAOA = [["Student_ID", "Assessment_ID", "Score_Earned", "Max_Score", "Percentage"]];
             students.forEach(s => {
                 assessments.forEach(a => {
                     const key = `${s.id}_${a.id}`;
-                    if (appData.scores[key] !== undefined) {
+                    if (appData.scores[key] !== undefined && appData.scores[key] !== '') {
                         const scoreVal = parseFloat(appData.scores[key]) || 0;
-                        const pct = ((scoreVal / a.maxScore) * 100).toFixed(1);
-                        csv += `"SCR-${count++}","${s.id}","${a.id}",${scoreVal},${a.maxScore},${pct}\n`;
+                        const pct = Number(((scoreVal / a.maxScore) * 100).toFixed(1));
+                        scoresAOA.push([s.id, a.id, scoreVal, a.maxScore, pct]);
                     }
                 });
             });
-            downloadCSVFile("Scores.csv", csv);
-            showToast("Exported Scores.csv");
-        }
 
-        function exportSheetsAttendance() {
-            const students = getStudentsForCurrentClass();
-            let csv = "Attendance_ID,Date,Student_ID,Status,Remark\n";
-            let count = 1;
-
+            const attendanceAOA = [["Date", "Student_ID", "Status", "Remark"]];
             Object.keys(appData.attendance).forEach(dateStr => {
                 const rec = appData.attendance[dateStr];
                 students.forEach(s => {
                     if (rec[s.id]) {
-                        const remark = rec[s.id + '_note'] || '';
-                        csv += `"ATT-${count++}","${dateStr}","${s.id}","${rec[s.id]}","${remark}"\n`;
+                        attendanceAOA.push([dateStr, s.id, rec[s.id], rec[s.id + '_note'] || '']);
                     }
                 });
             });
-            downloadCSVFile("Attendance.csv", csv);
-            showToast("Exported Attendance.csv");
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(studentsAOA), 'Students');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(assessmentsAOA), 'Assessments');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(scoresAOA), 'Scores');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(attendanceAOA), 'Attendance');
+
+            const safeName = (cls.name || 'Class').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '');
+            XLSX.writeFile(wb, `ClassData-${safeName || 'Export'}.xlsx`);
+            showToast('Class data exported to Excel!');
         }
 
-        function exportSheetsAll() {
-            exportSheetsStudents();
-            setTimeout(exportSheetsAssessments, 300);
-            setTimeout(exportSheetsScores, 600);
-            setTimeout(exportSheetsAttendance, 900);
+        function handleImportExcelFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const cls = getCurrentClass();
+            if (!cls) { showToast('Select a class first.'); event.target.value = ''; return; }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                    let studentsNew = 0, studentsUpdated = 0, assessmentsNew = 0, assessmentsUpdated = 0, scoresSet = 0, attendanceSet = 0;
+                    let rowCounter = 0;
+
+                    if (wb.SheetNames.includes('Students')) {
+                        XLSX.utils.sheet_to_json(wb.Sheets['Students'], { defval: '' }).forEach(r => {
+                            const id = String(r.Student_ID || '').trim();
+                            const existing = id ? appData.students.find(s => s.id === id) : null;
+                            if (existing) {
+                                existing.studentNumber = String(r.Student_Number ?? existing.studentNumber ?? '');
+                                existing.firstName = String(r.First_Name ?? existing.firstName ?? '');
+                                existing.lastName = String(r.Last_Name ?? existing.lastName ?? '');
+                                existing.gender = String(r.Gender ?? existing.gender ?? '');
+                                studentsUpdated++;
+                            } else if (String(r.First_Name || r.Last_Name || '').trim()) {
+                                appData.students.push({
+                                    id: id || ('std-' + Date.now() + '-' + (rowCounter++)),
+                                    classId: cls.id,
+                                    studentNumber: String(r.Student_Number || ''),
+                                    firstName: String(r.First_Name || ''),
+                                    lastName: String(r.Last_Name || ''),
+                                    gender: String(r.Gender || '')
+                                });
+                                studentsNew++;
+                            }
+                        });
+                    }
+
+                    if (wb.SheetNames.includes('Assessments')) {
+                        XLSX.utils.sheet_to_json(wb.Sheets['Assessments'], { defval: '' }).forEach(r => {
+                            const id = String(r.Assessment_ID || '').trim();
+                            const existing = id ? appData.assessments.find(a => a.id === id) : null;
+                            if (existing) {
+                                existing.title = String(r.Title ?? existing.title ?? '');
+                                existing.category = String(r.Category ?? existing.category ?? '');
+                                existing.maxScore = Number(r.Max_Score ?? existing.maxScore ?? 100);
+                                existing.dateGiven = String(r.Date_Given ?? existing.dateGiven ?? '');
+                                assessmentsUpdated++;
+                            } else if (String(r.Title || '').trim()) {
+                                appData.assessments.push({
+                                    id: id || ('asm-' + Date.now() + '-' + (rowCounter++)),
+                                    classId: cls.id,
+                                    title: String(r.Title || ''),
+                                    category: String(r.Category || 'Quiz'),
+                                    maxScore: Number(r.Max_Score || 100),
+                                    dateGiven: String(r.Date_Given || '')
+                                });
+                                assessmentsNew++;
+                            }
+                        });
+                    }
+
+                    if (wb.SheetNames.includes('Scores')) {
+                        XLSX.utils.sheet_to_json(wb.Sheets['Scores'], { defval: '' }).forEach(r => {
+                            const sId = String(r.Student_ID || '').trim();
+                            const aId = String(r.Assessment_ID || '').trim();
+                            const val = r.Score_Earned;
+                            if (!sId || !aId || val === '' || val === undefined || val === null) return;
+                            appData.scores[`${sId}_${aId}`] = Number(val);
+                            scoresSet++;
+                        });
+                    }
+
+                    if (wb.SheetNames.includes('Attendance')) {
+                        XLSX.utils.sheet_to_json(wb.Sheets['Attendance'], { defval: '' }).forEach(r => {
+                            const dateStr = String(r.Date || '').trim();
+                            const sId = String(r.Student_ID || '').trim();
+                            const status = String(r.Status || '').trim();
+                            if (!dateStr || !sId || !status) return;
+                            if (!appData.attendance[dateStr]) appData.attendance[dateStr] = {};
+                            appData.attendance[dateStr][sId] = status;
+                            const remark = String(r.Remark || '').trim();
+                            if (remark) appData.attendance[dateStr][sId + '_note'] = remark;
+                            attendanceSet++;
+                        });
+                    }
+
+                    saveToStorage();
+                    updateHeaderUI();
+                    renderActiveTab();
+                    closeModal('excelDataModal');
+                    showToast(`Imported: ${studentsNew} new / ${studentsUpdated} updated students, ${assessmentsNew} new / ${assessmentsUpdated} updated assessments, ${scoresSet} scores, ${attendanceSet} attendance records.`);
+                } catch (err) {
+                    console.error(err);
+                    showToast('Could not read that file. Make sure it\'s an .xlsx workbook with the expected sheet names.');
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsArrayBuffer(file);
         }
 
         // --- Generic Modal Helpers ---
+        // --- Gradesheet: consolidate final grades from multiple subject teachers' backup files ---
+        // Each imported "subject" is a snapshot of one class from someone else's exported backup
+        // file. We never touch their file or our own class data - we only read a final grade per
+        // student out of it and store that in appData.gradesheet, matched to a shared student list.
+        let gsImportedFile = null;   // the other teacher's parsed backup JSON, held only during import flow
+        let gsPendingPlan = null;    // { subjectMeta, newStudents, cleanUpdates, identityConflicts, gradeConflicts }
+
+        // Subject columns are always displayed/exported in this fixed order, regardless of import
+        // order. A subject label that doesn't match any of these (custom/elective) sorts after them,
+        // in the order it was imported.
+        const GS_SUBJECT_ORDER = ['Filipino', 'English', 'Mathematics', 'Science', 'Araling Panlipunan', 'Technology and Home Economics', 'Edukasyon sa Pagpapakatao', 'MAPEH'];
+
+        function gsOrderedSubjects() {
+            const list = appData.gradesheet.subjects;
+            return [...list].sort((a, b) => {
+                const rankA = GS_SUBJECT_ORDER.findIndex(name => name.toLowerCase() === (a.label || '').trim().toLowerCase());
+                const rankB = GS_SUBJECT_ORDER.findIndex(name => name.toLowerCase() === (b.label || '').trim().toLowerCase());
+                const effA = rankA === -1 ? GS_SUBJECT_ORDER.length + list.indexOf(a) : rankA;
+                const effB = rankB === -1 ? GS_SUBJECT_ORDER.length + list.indexOf(b) : rankB;
+                return effA - effB;
+            });
+        }
+
+        function gsNormalizeName(person) {
+            return `${person.firstName || ''} ${person.lastName || ''}`.trim().toLowerCase().replace(/\s+/g, ' ');
+        }
+
+        function gsGradeKey(studentId, subjectId) {
+            return `${studentId}::${subjectId}`;
+        }
+
+        function gsCategoryPct(data, cls, studentId, category, period) {
+            let assessments = (data.assessments || []).filter(a => a.classId === cls.id && a.category === category);
+            if (period && period !== 'ALL') {
+                assessments = assessments.filter(a => (a.period || getPeriodsForClass(cls)[0]) === period);
+            }
+            if (assessments.length === 0) return 100;
+            let earnedTotal = 0, possibleTotal = 0;
+            assessments.forEach(a => {
+                const val = (data.scores || {})[`${studentId}_${a.id}`];
+                if (val !== undefined && val !== null && val !== '') {
+                    earnedTotal += parseFloat(val) || 0;
+                    possibleTotal += parseFloat(a.maxScore) || 0;
+                }
+            });
+            if (possibleTotal === 0) return 100;
+            return (earnedTotal / possibleTotal) * 100;
+        }
+
+        // Pure - reads only from the passed-in `data`/`cls`, never from the live appData. Reuses
+        // getPeriodsForClass/transmuteGrade/getTransmutationTable, which are already parameterized.
+        function gsFinalGradeForStudent(data, cls, studentId, period) {
+            const weights = cls.weights || { Quiz: 30, Performance: 50, Exam: 20 };
+            const quizPct = gsCategoryPct(data, cls, studentId, 'Quiz', period);
+            const perfPct = gsCategoryPct(data, cls, studentId, 'Performance', period);
+            const examPct = gsCategoryPct(data, cls, studentId, 'Exam', period);
+            const weighted = (quizPct * (weights.Quiz / 100)) + (perfPct * (weights.Performance / 100)) + (examPct * (weights.Exam / 100));
+            const bounded = Math.min(100, Math.max(0, weighted));
+            return transmuteGrade(bounded, cls);
+        }
+
+        function gsOverallGradeForStudent(data, cls, studentId) {
+            const periods = getPeriodsForClass(cls);
+            const assessments = (data.assessments || []).filter(a => a.classId === cls.id);
+            const periodsWithData = periods.filter(p => assessments.some(a => (a.period || periods[0]) === p));
+            if (periodsWithData.length === 0) return gsFinalGradeForStudent(data, cls, studentId, 'ALL');
+            const total = periodsWithData.reduce((sum, p) => sum + gsFinalGradeForStudent(data, cls, studentId, p), 0);
+            return total / periodsWithData.length;
+        }
+
+        function gsOpenImportModal() {
+            gsImportedFile = null;
+            document.getElementById('gsFileInput').value = '';
+            document.getElementById('gsFileStepTwo').classList.add('hidden');
+            openModal('gsImportModal');
+        }
+        function gsCloseImportModal() { closeModal('gsImportModal'); }
+
+        function gsHandleFileSelect(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                let parsed;
+                try { parsed = JSON.parse(reader.result); }
+                catch (e) {
+                    showToast('That file is not valid JSON.', 'fa-solid fa-triangle-exclamation text-rose-400');
+                    return;
+                }
+                if (!parsed || !Array.isArray(parsed.classes) || parsed.classes.length === 0) {
+                    showToast('That does not look like a Classroom Gradebook backup file.', 'fa-solid fa-triangle-exclamation text-rose-400');
+                    return;
+                }
+                gsImportedFile = parsed;
+                const classSelect = document.getElementById('gsClassSelect');
+                classSelect.innerHTML = parsed.classes.map(c =>
+                    `<option value="${c.id}">${(c.name || 'Class')}${c.subject ? ' — ' + c.subject : ''}</option>`
+                ).join('');
+                document.getElementById('gsFileStepTwo').classList.remove('hidden');
+                gsOnClassChange();
+            };
+            reader.onerror = () => showToast('Could not read that file.', 'fa-solid fa-triangle-exclamation text-rose-400');
+            reader.readAsText(file);
+        }
+
+        function gsOnClassChange() {
+            if (!gsImportedFile) return;
+            const classId = document.getElementById('gsClassSelect').value;
+            const cls = gsImportedFile.classes.find(c => c.id === classId);
+            if (!cls) return;
+            const periodSelect = document.getElementById('gsPeriodSelect');
+            const periods = getPeriodsForClass(cls);
+            periodSelect.innerHTML = periods.map(p => `<option value="${p}">${PERIOD_LABELS[p] || p}</option>`).join('')
+                + `<option value="OVERALL">Overall / Cumulative Average</option>`;
+            const labelInput = document.getElementById('gsColumnLabelInput');
+            if (!labelInput.dataset.userEdited) {
+                labelInput.value = cls.subject || cls.name || 'Subject';
+            }
+            labelInput.oninput = () => { labelInput.dataset.userEdited = 'true'; };
+        }
+
+        function gsAnalyzeImport() {
+            const classId = document.getElementById('gsClassSelect').value;
+            const period = document.getElementById('gsPeriodSelect').value;
+            const label = document.getElementById('gsColumnLabelInput').value.trim() || 'Subject';
+            const cls = gsImportedFile.classes.find(c => c.id === classId);
+            if (!cls) return;
+
+            const importedStudents = (gsImportedFile.students || []).filter(s => s.classId === classId);
+            if (importedStudents.length === 0) {
+                showToast('That class has no students in the imported file.', 'fa-solid fa-triangle-exclamation text-rose-400');
+                return;
+            }
+
+            const subjectId = `gs-subj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            const existingStudents = appData.gradesheet.students;
+
+            const plan = {
+                subjectMeta: { id: subjectId, label, classNameOriginal: cls.name, period, periodLabel: period === 'OVERALL' ? 'Overall / Cumulative' : (PERIOD_LABELS[period] || period), importedAt: Date.now() },
+                newStudents: [], cleanUpdates: [], identityConflicts: [], gradeConflicts: []
+            };
+
+            importedStudents.forEach(is => {
+                const grade = period === 'OVERALL' ? gsOverallGradeForStudent(gsImportedFile, cls, is.id) : gsFinalGradeForStudent(gsImportedFile, cls, is.id, period);
+                const iName = gsNormalizeName(is);
+                const iNumber = (is.studentNumber || '').trim().toLowerCase();
+                const byNumber = iNumber ? existingStudents.find(e => (e.studentNumber || '').trim().toLowerCase() === iNumber) : null;
+                const byName = existingStudents.find(e => gsNormalizeName(e) === iName);
+
+                let match = null, confident = false;
+                if (byNumber && byName && byNumber.id === byName.id) { match = byNumber; confident = true; }
+                else if (byNumber && !byName) { match = byNumber; }
+                else if (byName && !byNumber) { match = byName; }
+                else if (byNumber && byName) { match = byNumber; } // both matched, but to different rows - trust the ID
+
+                if (!match) {
+                    plan.newStudents.push({ importedStudent: is, grade });
+                } else if (!confident) {
+                    plan.identityConflicts.push({ existing: match, importedStudent: is, grade, resolution: 'merge' });
+                } else {
+                    const oldGrade = appData.gradesheet.grades[gsGradeKey(match.id, subjectId)];
+                    if (oldGrade !== undefined && Number(oldGrade).toFixed(1) !== Number(grade).toFixed(1)) {
+                        plan.gradeConflicts.push({ existing: match, importedStudent: is, grade, oldGrade, resolution: 'new' });
+                    } else {
+                        plan.cleanUpdates.push({ existing: match, importedStudent: is, grade });
+                    }
+                }
+            });
+
+            gsPendingPlan = plan;
+            gsCloseImportModal();
+            gsRenderReviewModal();
+            openModal('gsReviewModal');
+        }
+
+        function gsRenderReviewModal() {
+            const p = gsPendingPlan;
+            document.getElementById('gsReviewSummary').innerHTML = `
+                <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5"><p class="text-lg font-bold text-emerald-700">${p.newStudents.length}</p><p class="text-[10px] font-semibold text-emerald-600 uppercase">New Students</p></div>
+                <div class="bg-brand-50 border border-brand-100 rounded-lg p-2.5"><p class="text-lg font-bold text-brand-700">${p.cleanUpdates.length}</p><p class="text-[10px] font-semibold text-brand-600 uppercase">Grades Filled In</p></div>
+                <div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5"><p class="text-lg font-bold text-amber-700">${p.identityConflicts.length}</p><p class="text-[10px] font-semibold text-amber-600 uppercase">Possible Duplicates</p></div>
+                <div class="bg-rose-50 border border-rose-200 rounded-lg p-2.5"><p class="text-lg font-bold text-rose-700">${p.gradeConflicts.length}</p><p class="text-[10px] font-semibold text-rose-600 uppercase">Grade Conflicts</p></div>
+            `;
+
+            const idSection = document.getElementById('gsIdentitySection');
+            if (p.identityConflicts.length > 0) {
+                idSection.classList.remove('hidden');
+                document.getElementById('gsIdentityList').innerHTML = p.identityConflicts.map((c, i) => `
+                    <div class="border border-amber-200 bg-amber-50/50 rounded-lg p-3">
+                        <p class="text-xs text-slate-700"><span class="font-semibold">${c.existing.firstName} ${c.existing.lastName}</span> (ID: ${c.existing.studentNumber || '—'}) already on the gradesheet vs. imported <span class="font-semibold">${c.importedStudent.firstName} ${c.importedStudent.lastName}</span> (ID: ${c.importedStudent.studentNumber || '—'})</p>
+                        <div class="flex gap-4 mt-2 text-xs">
+                            <label class="flex items-center gap-1.5"><input type="radio" name="gsIdentity${i}" ${c.resolution === 'merge' ? 'checked' : ''} onchange="gsSetIdentityResolution(${i}, 'merge')"> Same student — merge</label>
+                            <label class="flex items-center gap-1.5"><input type="radio" name="gsIdentity${i}" ${c.resolution === 'separate' ? 'checked' : ''} onchange="gsSetIdentityResolution(${i}, 'separate')"> Different student — add separately</label>
+                        </div>
+                    </div>
+                `).join('');
+            } else { idSection.classList.add('hidden'); }
+
+            const gradeSection = document.getElementById('gsGradeConflictSection');
+            if (p.gradeConflicts.length > 0) {
+                gradeSection.classList.remove('hidden');
+                document.getElementById('gsGradeConflictList').innerHTML = p.gradeConflicts.map((c, i) => `
+                    <div class="border border-rose-200 bg-rose-50/50 rounded-lg p-3">
+                        <p class="text-xs text-slate-700"><span class="font-semibold">${c.existing.firstName} ${c.existing.lastName}</span>: existing grade ${formatGrade(c.oldGrade)} vs. imported grade ${formatGrade(c.grade)}</p>
+                        <div class="flex gap-4 mt-2 text-xs">
+                            <label class="flex items-center gap-1.5"><input type="radio" name="gsGrade${i}" ${c.resolution === 'new' ? 'checked' : ''} onchange="gsSetGradeResolution(${i}, 'new')"> Use imported grade</label>
+                            <label class="flex items-center gap-1.5"><input type="radio" name="gsGrade${i}" ${c.resolution === 'old' ? 'checked' : ''} onchange="gsSetGradeResolution(${i}, 'old')"> Keep existing grade</label>
+                        </div>
+                    </div>
+                `).join('');
+            } else { gradeSection.classList.add('hidden'); }
+        }
+
+        function gsSetIdentityResolution(i, val) { gsPendingPlan.identityConflicts[i].resolution = val; }
+        function gsSetGradeResolution(i, val) { gsPendingPlan.gradeConflicts[i].resolution = val; }
+        function gsBulkIdentity(val) { gsPendingPlan.identityConflicts.forEach(c => c.resolution = val); gsRenderReviewModal(); }
+        function gsBulkGrade(val) { gsPendingPlan.gradeConflicts.forEach(c => c.resolution = val); gsRenderReviewModal(); }
+
+        function gsCloseReviewModal() { gsPendingPlan = null; closeModal('gsReviewModal'); }
+
+        function gsConfirmMerge() {
+            const p = gsPendingPlan;
+            if (!p) return;
+            const subjectId = p.subjectMeta.id;
+
+            appData.gradesheet.subjects.push(p.subjectMeta);
+
+            p.cleanUpdates.forEach(c => {
+                appData.gradesheet.grades[gsGradeKey(c.existing.id, subjectId)] = c.grade;
+            });
+
+            p.newStudents.forEach(c => {
+                const newId = `gs-std-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                appData.gradesheet.students.push({ id: newId, studentNumber: c.importedStudent.studentNumber || '', firstName: c.importedStudent.firstName || '', lastName: c.importedStudent.lastName || '' });
+                appData.gradesheet.grades[gsGradeKey(newId, subjectId)] = c.grade;
+            });
+
+            p.identityConflicts.forEach(c => {
+                if (c.resolution === 'merge') {
+                    if (!c.existing.studentNumber && c.importedStudent.studentNumber) c.existing.studentNumber = c.importedStudent.studentNumber;
+                    appData.gradesheet.grades[gsGradeKey(c.existing.id, subjectId)] = c.grade;
+                } else {
+                    const newId = `gs-std-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                    appData.gradesheet.students.push({ id: newId, studentNumber: c.importedStudent.studentNumber || '', firstName: c.importedStudent.firstName || '', lastName: c.importedStudent.lastName || '' });
+                    appData.gradesheet.grades[gsGradeKey(newId, subjectId)] = c.grade;
+                }
+            });
+
+            p.gradeConflicts.forEach(c => {
+                if (c.resolution === 'new') {
+                    appData.gradesheet.grades[gsGradeKey(c.existing.id, subjectId)] = c.grade;
+                }
+            });
+
+            gsPendingPlan = null;
+            gsImportedFile = null;
+            closeModal('gsReviewModal');
+            saveToStorage();
+            renderGradesheetTab();
+            showToast('Gradesheet updated!');
+        }
+
+        function gsRemoveSubject(subjectId) {
+            if (!confirmDangerousDelete('Remove this subject column? Its grades on the gradesheet will be deleted (the original files are unaffected).')) return;
+            appData.gradesheet.subjects = appData.gradesheet.subjects.filter(s => s.id !== subjectId);
+            Object.keys(appData.gradesheet.grades).forEach(key => {
+                if (key.endsWith(`::${subjectId}`)) delete appData.gradesheet.grades[key];
+            });
+            saveToStorage();
+            renderGradesheetTab();
+        }
+
+        function gsRemoveStudentRow(studentId) {
+            if (!confirmDangerousDelete('Remove this student from the gradesheet? Their grades in every subject column here will be deleted.')) return;
+            appData.gradesheet.students = appData.gradesheet.students.filter(s => s.id !== studentId);
+            Object.keys(appData.gradesheet.grades).forEach(key => {
+                if (key.startsWith(`${studentId}::`)) delete appData.gradesheet.grades[key];
+            });
+            saveToStorage();
+            renderGradesheetTab();
+        }
+
+        function renderGradesheetTab() {
+            const gs = appData.gradesheet;
+            const headRow = document.getElementById('gsTableHeadRow');
+            const body = document.getElementById('gsTableBody');
+            const empty = document.getElementById('gsTableEmpty');
+
+            if (gs.subjects.length === 0) {
+                empty.classList.remove('hidden');
+                headRow.innerHTML = '<th class="py-3.5 px-4 sticky left-0 bg-slate-50">Student</th>';
+                body.innerHTML = '';
+                return;
+            }
+            empty.classList.add('hidden');
+            const orderedSubjects = gsOrderedSubjects();
+
+            headRow.innerHTML = '<th class="py-3.5 px-4 sticky left-0 bg-slate-50">Student</th>' +
+                orderedSubjects.map(s => `
+                    <th class="py-3.5 px-4 text-center">
+                        <div class="flex items-center justify-center gap-1.5">
+                            <span>${s.label}<br><span class="text-[9px] font-medium normal-case text-slate-400">${s.periodLabel}</span></span>
+                            <button onclick="gsRemoveSubject('${s.id}')" class="text-slate-300 hover:text-rose-500" title="Remove this subject"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    </th>
+                `).join('') +
+                '<th class="py-3.5 px-4 text-center">Average</th><th class="py-3.5 px-4"></th>';
+
+            const sortedStudents = sortStudentsBySurname(gs.students);
+            body.innerHTML = sortedStudents.map(s => {
+                const grades = orderedSubjects.map(subj => appData.gradesheet.grades[gsGradeKey(s.id, subj.id)]);
+                const present = grades.filter(g => g !== undefined && g !== null);
+                const avg = present.length > 0 ? present.reduce((a, b) => a + Number(b), 0) / present.length : null;
+                return `
+                    <tr>
+                        <td class="py-2.5 px-4 sticky left-0 bg-white font-medium text-slate-800">${s.lastName}, ${s.firstName}<br><span class="text-[10px] font-normal text-slate-400">${s.studentNumber || 'No ID'}</span></td>
+                        ${grades.map(g => `<td class="py-2.5 px-4 text-center text-slate-600">${g !== undefined && g !== null ? formatGrade(g) : '<span class="text-slate-300">—</span>'}</td>`).join('')}
+                        <td class="py-2.5 px-4 text-center font-bold text-brand-700">${avg !== null ? formatGrade(avg) : '—'}</td>
+                        <td class="py-2.5 px-4 text-right"><button onclick="gsRemoveStudentRow('${s.id}')" class="text-slate-300 hover:text-rose-500" title="Remove student"><i class="fa-solid fa-trash text-xs"></i></button></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function gsExportExcel() {
+            const gs = appData.gradesheet;
+            if (gs.subjects.length === 0) { showToast('Nothing to export yet - import at least one subject first.'); return; }
+            const orderedSubjects = gsOrderedSubjects();
+            const aoa = [['Student Number', 'Last Name', 'First Name', ...orderedSubjects.map(s => s.label), 'Average']];
+            sortStudentsBySurname(gs.students).forEach(s => {
+                const grades = orderedSubjects.map(subj => appData.gradesheet.grades[gsGradeKey(s.id, subj.id)]);
+                const present = grades.filter(g => g !== undefined && g !== null);
+                const avg = present.length > 0 ? present.reduce((a, b) => a + Number(b), 0) / present.length : '';
+                aoa.push([s.studentNumber || '', s.lastName, s.firstName, ...grades.map(g => g !== undefined && g !== null ? Number(Number(g).toFixed(1)) : ''), avg !== '' ? Number(avg.toFixed(1)) : '']);
+            });
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Gradesheet');
+            XLSX.writeFile(wb, `Consolidated-Gradesheet-${formatDateLocal(new Date())}.xlsx`);
+            showToast('Gradesheet exported to Excel!');
+        }
+
+        // --- SF2 Monthly Report (DepEd School Form 2 - Daily Attendance Report of Learners) ---
+        // Built entirely from this class's own saved attendance records for the chosen month.
+        function sf2OpenModal() {
+            const cls = getCurrentClass();
+            const info = cls.sf2Info || {};
+            const dateInputVal = document.getElementById('attendanceDate').value;
+            const refDate = dateInputVal ? new Date(dateInputVal + 'T00:00:00') : new Date();
+            document.getElementById('sf2Month').value = String(refDate.getMonth());
+            document.getElementById('sf2Year').value = refDate.getFullYear();
+            document.getElementById('sf2SchoolId').value = info.schoolId || '';
+            document.getElementById('sf2SchoolName').value = info.schoolName || '';
+            document.getElementById('sf2Section').value = info.section || '';
+            document.getElementById('sf2SchoolYear').value = info.schoolYear || '';
+            document.getElementById('sf2AdviserName').value = info.adviserName || '';
+            document.getElementById('sf2HeadName').value = info.schoolHeadName || '';
+            openModal('sf2ReportModal');
+            sf2SuggestSchoolDays();
+        }
+
+        function sf2SuggestSchoolDays() {
+            const cls = getCurrentClass();
+            const month = parseInt(document.getElementById('sf2Month').value, 10);
+            const year = parseInt(document.getElementById('sf2Year').value, 10);
+            if (Number.isNaN(month) || Number.isNaN(year)) return;
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            let count = 0;
+            for (let day = 1; day <= daysInMonth; day++) {
+                const d = new Date(year, month, day);
+                const dow = d.getDay();
+                if (dow === 0 || dow === 6) continue;
+                if (isDateSuspendedForClass(formatDateLocal(d), cls.id)) continue;
+                count++;
+            }
+            document.getElementById('sf2SchoolDays').value = count;
+        }
+
+        function sf2DayLetter(date) {
+            return ['S', 'M', 'T', 'W', 'TH', 'F', 'S'][date.getDay()];
+        }
+
+        function sf2RemarksForStudent(studentId, dates) {
+            const notes = [];
+            dates.forEach(dateStr => {
+                const rec = appData.attendance[dateStr];
+                const note = rec && rec[studentId + '_note'];
+                if (note) notes.push(note);
+            });
+            return notes.join('; ');
+        }
+
+        function generateSF2Report() {
+            const cls = getCurrentClass();
+            const month = parseInt(document.getElementById('sf2Month').value, 10);
+            const year = parseInt(document.getElementById('sf2Year').value, 10);
+            if (Number.isNaN(year)) { showToast('Enter a valid year.', 'fa-solid fa-triangle-exclamation text-rose-400'); return; }
+            const schoolDaysCount = parseInt(document.getElementById('sf2SchoolDays').value, 10);
+            if (Number.isNaN(schoolDaysCount) || schoolDaysCount <= 0) { showToast('Enter the number of school days for the month.', 'fa-solid fa-triangle-exclamation text-rose-400'); return; }
+
+            // Save the school info back onto the class so it's remembered next time.
+            cls.sf2Info = {
+                schoolId: document.getElementById('sf2SchoolId').value.trim(),
+                schoolName: document.getElementById('sf2SchoolName').value.trim(),
+                section: document.getElementById('sf2Section').value.trim(),
+                schoolYear: document.getElementById('sf2SchoolYear').value.trim(),
+                adviserName: document.getElementById('sf2AdviserName').value.trim(),
+                schoolHeadName: document.getElementById('sf2HeadName').value.trim()
+            };
+            saveToStorage();
+
+            const students = getStudentsForCurrentClass();
+
+            // Every weekday of the chosen month becomes a column - including suspensions/holidays,
+            // which get merged and labeled instead of skipped, so the report shows the full month.
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const dateInfos = [];
+            for (let day = 1; day <= daysInMonth; day++) {
+                const d = new Date(year, month, day);
+                const dow = d.getDay();
+                if (dow === 0 || dow === 6) continue; // weekends aren't school days
+                const dateStr = formatDateLocal(d);
+                const suspension = getSuspensionForDate(dateStr, cls.id);
+                dateInfos.push({ dateStr, date: d, isHoliday: !!suspension, label: suspension ? `${suspension.type === 'Holiday' ? 'Holiday' : 'Suspension'}: ${suspension.label || 'No Classes'}` : '' });
+            }
+
+            if (dateInfos.length === 0) {
+                closeModal('sf2ReportModal');
+                showToast('That month has no weekdays to report.', 'fa-solid fa-triangle-exclamation text-rose-400');
+                return;
+            }
+
+            const groups = groupStudentsByGender(students);
+            const monthName = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month];
+
+            // Late and Excused both count as Present here - only an explicit Absent gets marked.
+            function markFor(studentId, dateStr) {
+                const rec = appData.attendance[dateStr];
+                const status = rec ? rec[studentId] : undefined;
+                return status === 'Absent' ? 'X' : '';
+            }
+
+            // --- Styled worksheet build (uses xlsx-js-style, an SheetJS-API-compatible fork that
+            // supports fonts/borders/merges, to mirror the look of the official DepEd SF2 template) ---
+            const FONT = 'Arial';
+            const thin = { style: 'thin', color: { rgb: '444444' } };
+            const medium = { style: 'medium', color: { rgb: '000000' } };
+            const boxThin = { top: thin, bottom: thin, left: thin, right: thin };
+            const boxMedium = { top: medium, bottom: medium, left: medium, right: medium };
+            const holidayFill = { patternType: 'solid', fgColor: { rgb: 'E5E7EB' } };
+
+            const ws = {};
+            const merges = [];
+            function cellRef(r, c) { return XLSX.utils.encode_cell({ r, c }); }
+            function setCell(r, c, value, style) {
+                const addr = cellRef(r, c);
+                const isNum = typeof value === 'number';
+                ws[addr] = { t: isNum ? 'n' : 's', v: (value === undefined || value === null) ? '' : value, s: style };
+            }
+            function merge(r1, c1, r2, c2) { merges.push({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } }); }
+
+            const numDateCols = dateInfos.length;
+            const colAbsent = 1 + numDateCols;
+            const colPresent = colAbsent + 1;
+            const colRemarks = colPresent + 1;
+            const totalCols = colRemarks + 1;
+
+            let r = 0;
+            setCell(r, 0, 'School Form 2 (SF2) Daily Attendance Report of Learners', { font: { name: FONT, sz: 13, bold: true }, alignment: { horizontal: 'center', vertical: 'center' } });
+            merge(r, 0, r, totalCols - 1);
+            r++;
+            setCell(r, 0, '(This replaced Form 1, Form 2 & STS Form 4 - Absenteeism and Dropout Profile)', { font: { name: FONT, sz: 8, italic: true }, alignment: { horizontal: 'center' } });
+            merge(r, 0, r, totalCols - 1);
+            r += 2;
+
+            const labelStyle = { font: { name: FONT, sz: 9, bold: true }, alignment: { horizontal: 'right', vertical: 'center' } };
+            const valueStyle = { font: { name: FONT, sz: 9 }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin };
+
+            setCell(r, 0, 'School ID', labelStyle);
+            setCell(r, 1, cls.sf2Info.schoolId, valueStyle); merge(r, 1, r, 2);
+            setCell(r, 3, 'School Year', labelStyle);
+            setCell(r, 4, cls.sf2Info.schoolYear, valueStyle); merge(r, 4, r, 5);
+            setCell(r, 6, 'Report for the Month of', labelStyle);
+            setCell(r, 7, monthName + ' ' + year, valueStyle); merge(r, 7, r, Math.min(9, totalCols - 1));
+            r++;
+
+            setCell(r, 0, 'Name of School', labelStyle);
+            setCell(r, 1, cls.sf2Info.schoolName, valueStyle); merge(r, 1, r, 2);
+            setCell(r, 3, 'Grade Level', labelStyle);
+            setCell(r, 4, cls.gradeLevel || '', valueStyle); merge(r, 4, r, 5);
+            setCell(r, 6, 'Section', labelStyle);
+            setCell(r, 7, cls.sf2Info.section, valueStyle); merge(r, 7, r, Math.min(9, totalCols - 1));
+            r += 2;
+
+            // Grid header (2 rows: date number / weekday letter, with Name / Total / Remarks spanning both).
+            // Date columns keep their header even when the day is a holiday, so the column is still
+            // identifiable - only the body of the column gets merged/blocked out further down.
+            const gridHeaderRow1 = r, gridHeaderRow2 = r + 1;
+            const gridHeaderStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: boxMedium };
+            setCell(gridHeaderRow1, 0, "LEARNER'S NAME\n(Last Name, First Name, Middle Name)", gridHeaderStyle);
+            merge(gridHeaderRow1, 0, gridHeaderRow2, 0);
+            dateInfos.forEach((info, i) => {
+                const headStyle = info.isHoliday ? { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: boxMedium, fill: holidayFill } : gridHeaderStyle;
+                const headStyle2 = info.isHoliday ? { font: { name: FONT, sz: 7, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin, fill: holidayFill } : { font: { name: FONT, sz: 7, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin };
+                setCell(gridHeaderRow1, 1 + i, info.date.getDate(), headStyle);
+                setCell(gridHeaderRow2, 1 + i, sf2DayLetter(info.date), headStyle2);
+            });
+            setCell(gridHeaderRow1, colAbsent, 'Total for the Month', gridHeaderStyle);
+            merge(gridHeaderRow1, colAbsent, gridHeaderRow1, colPresent);
+            setCell(gridHeaderRow2, colAbsent, 'ABSENT', gridHeaderStyle);
+            setCell(gridHeaderRow2, colPresent, 'PRESENT', gridHeaderStyle);
+            setCell(gridHeaderRow1, colRemarks, "REMARK/S (If DROPPED OUT, state reason. If TRANSFERRED IN/OUT, write the name of School.)", gridHeaderStyle);
+            merge(gridHeaderRow1, colRemarks, gridHeaderRow2, colRemarks);
+            r += 2;
+
+            const nameCellStyle = { font: { name: FONT, sz: 8 }, alignment: { horizontal: 'left', vertical: 'center', indent: 1 }, border: boxThin };
+            const markCellStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin };
+            const holidayBodyStyle = { border: boxThin, fill: holidayFill };
+            const holidayLabelStyle = { font: { name: FONT, sz: 8, bold: true, italic: true }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true, textRotation: 90 }, border: boxThin, fill: holidayFill };
+            const totalCellStyle = { font: { name: FONT, sz: 8 }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin };
+            const remarksCellStyle = { font: { name: FONT, sz: 7 }, alignment: { horizontal: 'left', vertical: 'center', wrapText: true }, border: boxThin };
+            const groupLabelStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'left', vertical: 'center' }, border: boxThin };
+            const totalRowStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxMedium };
+            const totalRowHolidayStyle = { border: boxMedium, fill: holidayFill };
+            const totalRowLabelStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'left', vertical: 'center' }, border: boxMedium };
+
+            const groupRowInfo = []; // { label, firstStudentRow, lastStudentRow, totalRow, totalAbsent, totalPresent }
+            const combinedPerDayAbsent = dateInfos.map(() => 0);
+
+            groups.forEach(group => {
+                setCell(r, 0, `${group.label} (${group.students.length})`, groupLabelStyle);
+                for (let c = 1; c < totalCols; c++) setCell(r, c, '', { border: boxThin });
+                merge(r, 0, r, totalCols - 1);
+                r++;
+
+                const firstStudentRow = r;
+                const groupPerDayAbsent = dateInfos.map(() => 0);
+                let groupTotalAbsent = 0;
+                group.students.forEach((s, idx) => {
+                    setCell(r, 0, `${idx + 1}. ${s.lastName}, ${s.firstName}`, nameCellStyle);
+                    let absentCount = 0;
+                    dateInfos.forEach((info, di) => {
+                        if (info.isHoliday) {
+                            setCell(r, 1 + di, '', holidayBodyStyle);
+                        } else {
+                            const mark = markFor(s.id, info.dateStr);
+                            setCell(r, 1 + di, mark, markCellStyle);
+                            if (mark === 'X') { absentCount++; groupPerDayAbsent[di]++; combinedPerDayAbsent[di]++; }
+                        }
+                    });
+                    setCell(r, colAbsent, absentCount, totalCellStyle);
+                    setCell(r, colPresent, schoolDaysCount - absentCount, totalCellStyle);
+                    setCell(r, colRemarks, sf2RemarksForStudent(s.id, dateInfos.map(i => i.dateStr)), remarksCellStyle);
+                    groupTotalAbsent += absentCount;
+                    r++;
+                });
+                const lastStudentRow = r - 1;
+                const groupTotalPresent = (schoolDaysCount * group.students.length) - groupTotalAbsent;
+
+                const totalRow = r;
+                setCell(r, 0, `${group.label} | TOTAL Per Day`, totalRowLabelStyle);
+                dateInfos.forEach((info, di) => {
+                    if (info.isHoliday) setCell(r, 1 + di, '', totalRowHolidayStyle);
+                    else setCell(r, 1 + di, groupPerDayAbsent[di], totalRowStyle);
+                });
+                setCell(r, colAbsent, groupTotalAbsent, totalRowStyle);
+                setCell(r, colPresent, groupTotalPresent, totalRowStyle);
+                setCell(r, colRemarks, '', totalRowStyle);
+
+                groupRowInfo.push({ label: group.label, firstStudentRow, lastStudentRow, totalRow, totalAbsent: groupTotalAbsent, totalPresent: groupTotalPresent, count: group.students.length });
+                r++;
+
+                // Merge & label holiday columns for this group's block only (student rows + its total
+                // row) - a single merge can't span the group-label banner row above since that row is
+                // already merged horizontally across the whole width.
+                dateInfos.forEach((info, di) => {
+                    if (!info.isHoliday) return;
+                    const col = 1 + di;
+                    merge(firstStudentRow, col, totalRow, col);
+                    setCell(firstStudentRow, col, info.label || 'No Classes', holidayLabelStyle);
+                });
+            });
+
+            const combinedTotalRow = r;
+            const combinedLabelStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'left', vertical: 'center' }, border: { top: medium, bottom: { style: 'double' }, left: medium, right: medium } };
+            const combinedStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: { top: medium, bottom: { style: 'double' }, left: medium, right: medium } };
+            const combinedHolidayStyle = { border: { top: medium, bottom: { style: 'double' }, left: medium, right: medium }, fill: holidayFill };
+            setCell(combinedTotalRow, 0, 'Combined TOTAL PER DAY', combinedLabelStyle);
+            dateInfos.forEach((info, di) => {
+                const col = 1 + di;
+                if (info.isHoliday) setCell(combinedTotalRow, col, '', combinedHolidayStyle);
+                else setCell(combinedTotalRow, col, combinedPerDayAbsent[di], combinedStyle);
+            });
+            const grandTotalAbsent = groupRowInfo.reduce((sum, g) => sum + g.totalAbsent, 0);
+            const grandTotalPresent = groupRowInfo.reduce((sum, g) => sum + g.totalPresent, 0);
+            setCell(combinedTotalRow, colAbsent, grandTotalAbsent, combinedStyle);
+            setCell(combinedTotalRow, colPresent, grandTotalPresent, combinedStyle);
+            setCell(combinedTotalRow, colRemarks, '', combinedStyle);
+            r = combinedTotalRow + 2;
+
+            // --- Footer: three columns side by side, matching the official form - Guidelines | Codes
+            // & Reasons/Causes | Summary + Certification - falling back to a stacked layout when the
+            // month is short enough that there isn't room for three columns.
+            function maxConsecutiveAbsences(studentId) {
+                let max = 0, cur = 0;
+                dateInfos.forEach(info => {
+                    if (info.isHoliday) return; // suspensions don't break or count toward a streak
+                    if (markFor(studentId, info.dateStr) === 'X') { cur++; max = Math.max(max, cur); } else { cur = 0; }
+                });
+                return max;
+            }
+            const maleInfo = groupRowInfo.find(g => g.label === 'Male');
+            const femaleInfo = groupRowInfo.find(g => g.label === 'Female');
+            const male5 = maleInfo ? groups.find(g => g.label === 'Male').students.filter(s => maxConsecutiveAbsences(s.id) >= 5).length : 0;
+            const female5 = femaleInfo ? groups.find(g => g.label === 'Female').students.filter(s => maxConsecutiveAbsences(s.id) >= 5).length : 0;
+
+            const guideText = "GUIDELINES:\n1. The attendance shall be accomplished daily. Refer to the codes for checking learners' attendance.\n2. Dates shall be written in the preceding columns beside the Learner's Name.\n3. To compute the following:\n   a. Percentage of Enrolment = (Registered Learner as of End of the Month / Enrolment as of 1st Friday) x 100\n   b. Average Daily Attendance = Total Daily Attendance / Number of School Days in reporting month\n   c. Percentage of Attendance for the month = (Average Daily Attendance / Registered Learner as of End of the month) x 100\n4. Every end of the month, the class adviser shall submit this form to the office of the principal for recording of the summary table into School Form 4. Once signed by the principal, this form should be returned to the adviser.\n5. The adviser shall extend necessary intervention, including but not limited to home visitation, to learners with 5 consecutive days of absence or those with potential of dropping out.\n6. Attendance performance of learners is expected to reflect in Form 137 and Form 138 every grading period.\n* Beginning of School Year cut-off report is every 1st Friday of School Calendar Days.";
+
+            const codesText = "1. CODES FOR CHECKING ATTENDANCE\nblank = Present\n(x) = Absent\nTardy (half shaded) = Upper box for Late Comer, Lower box for Cutting Classes\nNote: In this generated report, Late and Excused Absence entries are both counted as Present; a shaded/labeled column marks a Holiday or Class Suspension and is not counted as a school day.";
+
+            const reasonsText = "2. REASONS/CAUSES OF DROP-OUTS\n\na. Domestic-Related Factors\n   a.1 Had to take care of siblings\n   a.2 Early marriage/pregnancy\n   a.3 Parents' attitude toward schooling\n   a.4 Family problems\n\nb. Individual-Related Factors\n   b.1 Illness\n   b.2 Overage\n   b.3 Death\n   b.4 Drug Abuse\n   b.5 Poor academic performance\n   b.6 Lack of interest/Distractions\n   b.7 Hunger/Malnutrition\n\nc. School-Related Factors\n   c.1 Teacher Factor\n   c.2 Physical condition of classroom\n   c.3 Peer influence\n\nd. Geographic/Environmental\n   d.1 Distance between home and school\n   d.2 Armed conflict (incl. Tribal wars & clanfeuds)\n   d.3 Calamities/Disasters\n\ne. Financial-Related\n   e.1 Child labor, work\n\nf. Others";
+
+            const footerStartRow = r;
+            const useThreeCol = totalCols >= 20;
+            const useTwoCol = !useThreeCol && totalCols >= 12;
+
+            const blockStyle = { font: { name: FONT, sz: 7.5 }, alignment: { horizontal: 'left', vertical: 'top', wrapText: true }, border: boxThin };
+            const blockRows = 34;
+
+            let col1End, col2Start, col2End, col3Start;
+            if (useThreeCol) {
+                col1End = Math.max(2, Math.floor(totalCols * 0.30) - 1);
+                col2End = Math.max(col1End + 2, Math.floor(totalCols * 0.62) - 1);
+                col2Start = col1End + 1;
+                col3Start = col2End + 1;
+            } else if (useTwoCol) {
+                col1End = Math.max(3, Math.floor(totalCols * 0.5) - 1);
+                col2Start = col1End + 1;
+                col2End = col1End; // codes/reasons folded into guidelines column when only 2 columns fit
+                col3Start = col2Start;
+            } else {
+                col1End = totalCols - 1;
+                col2Start = 0; col2End = totalCols - 1;
+                col3Start = 0;
+            }
+
+            let nextRow = footerStartRow;
+            if (useThreeCol) {
+                setCell(footerStartRow, 0, guideText, blockStyle);
+                merge(footerStartRow, 0, footerStartRow + blockRows - 1, col1End);
+                setCell(footerStartRow, col2Start, codesText + '\n\n' + reasonsText, blockStyle);
+                merge(footerStartRow, col2Start, footerStartRow + blockRows - 1, col2End);
+                nextRow = footerStartRow; // summary starts alongside, in col3
+            } else if (useTwoCol) {
+                setCell(footerStartRow, 0, guideText + '\n\n' + codesText + '\n\n' + reasonsText, blockStyle);
+                merge(footerStartRow, 0, footerStartRow + blockRows - 1, col1End);
+                nextRow = footerStartRow;
+            } else {
+                setCell(footerStartRow, 0, guideText + '\n\n' + codesText + '\n\n' + reasonsText, blockStyle);
+                merge(footerStartRow, 0, footerStartRow + blockRows - 1, col1End);
+                nextRow = footerStartRow + blockRows + 1;
+            }
+
+            // --- Summary + Certification (third column when there's room, otherwise stacked below) ---
+            const sc = useThreeCol ? col3Start : (useTwoCol ? col2Start : 0);
+            const summaryRightEnd = totalCols - 1;
+            const sumLabelStyle = { font: { name: FONT, sz: 7.5, bold: true }, alignment: { horizontal: 'left', vertical: 'center', wrapText: true }, border: boxThin };
+            const sumValStyle = { font: { name: FONT, sz: 7.5 }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxThin };
+            const sumHeaderStyle = { font: { name: FONT, sz: 8, bold: true }, alignment: { horizontal: 'center', vertical: 'center' }, border: boxMedium };
+
+            let sr = nextRow;
+            const maleCol = summaryRightEnd - 2, femaleCol = summaryRightEnd - 1, totalCol = summaryRightEnd;
+            const labelEnd = Math.max(sc, maleCol - 1);
+
+            setCell(sr, sc, `Month: ${monthName} ${year}`, sumLabelStyle);
+            merge(sr, sc, sr, Math.floor((sc + summaryRightEnd) / 2));
+            setCell(sr, Math.floor((sc + summaryRightEnd) / 2) + 1, `No. of Days of Classes: ${schoolDaysCount}`, sumLabelStyle);
+            merge(sr, Math.floor((sc + summaryRightEnd) / 2) + 1, sr, summaryRightEnd);
+            sr++;
+
+            setCell(sr, sc, 'Summary for the Month', sumHeaderStyle);
+            merge(sr, sc, sr, summaryRightEnd); sr++;
+
+            setCell(sr, sc, '', sumLabelStyle);
+            if (labelEnd > sc) merge(sr, sc, sr, labelEnd);
+            setCell(sr, maleCol, 'Male', sumHeaderStyle);
+            setCell(sr, femaleCol, 'Female', sumHeaderStyle);
+            setCell(sr, totalCol, 'Total', sumHeaderStyle); sr++;
+
+            const maleCount = maleInfo ? maleInfo.count : 0;
+            const femaleCount = femaleInfo ? femaleInfo.count : 0;
+
+            function summaryRow(label, mVal, fVal, tVal) {
+                setCell(sr, sc, label, sumLabelStyle);
+                if (labelEnd > sc) merge(sr, sc, sr, labelEnd);
+                setCell(sr, maleCol, mVal, sumValStyle);
+                setCell(sr, femaleCol, fVal, sumValStyle);
+                setCell(sr, totalCol, tVal, sumValStyle);
+                sr++;
+            }
+            // "Enrolment as of 1st Friday" and "Registered Learner as of end of month" both use the
+            // current roster - this app doesn't keep a historical snapshot of enrollment on a specific
+            // date, so the current count is the closest available figure for both.
+            summaryRow(`Enrolment as of (1st Friday of ${monthName})*`, maleCount, femaleCount, students.length);
+            summaryRow('Late Enrollment during the month (beyond cut-off)', '', '', '');
+            summaryRow('Registered Learner as of end of the month*', maleCount, femaleCount, students.length);
+            summaryRow('Percentage of Enrolment as of end of the month', maleCount > 0 ? '100%' : '', femaleCount > 0 ? '100%' : '', '100%');
+
+            const maleADA = (maleInfo && schoolDaysCount > 0) ? (maleInfo.totalPresent / schoolDaysCount) : 0;
+            const femaleADA = (femaleInfo && schoolDaysCount > 0) ? (femaleInfo.totalPresent / schoolDaysCount) : 0;
+            const totalADA = schoolDaysCount > 0 ? (grandTotalPresent / schoolDaysCount) : 0;
+            summaryRow('Average Daily Attendance', maleInfo ? maleADA.toFixed(1) : '', femaleInfo ? femaleADA.toFixed(1) : '', totalADA.toFixed(1));
+
+            const malePct = maleCount > 0 ? (maleADA / maleCount * 100) : 0;
+            const femalePct = femaleCount > 0 ? (femaleADA / femaleCount * 100) : 0;
+            const totalPct = students.length > 0 ? (totalADA / students.length * 100) : 0;
+            summaryRow('Percentage of Attendance for the Month', maleInfo ? malePct.toFixed(1) + '%' : '', femaleInfo ? femalePct.toFixed(1) + '%' : '', totalPct.toFixed(1) + '%');
+
+            summaryRow('Number of Students with 5 Consecutive Days of Absences', male5, female5, male5 + female5);
+            summaryRow('Drop Out', '', '', '');
+            summaryRow('Transferred Out', '', '', '');
+            summaryRow('Transferred In', '', '', '');
+            sr++;
+
+            setCell(sr, sc, '* Based on current class roster - this app does not keep a dated enrollment snapshot.', { font: { name: FONT, sz: 7, italic: true }, alignment: { horizontal: 'left', wrapText: true } });
+            merge(sr, sc, sr, summaryRightEnd);
+            sr += 2;
+
+            setCell(sr, sc, 'I certify that this is a true and correct report.', { font: { name: FONT, sz: 9, italic: true } });
+            merge(sr, sc, sr, summaryRightEnd);
+            sr += 3;
+
+            const sigNameStyle = { font: { name: FONT, sz: 10, bold: true }, alignment: { horizontal: 'center' }, border: { bottom: medium } };
+            const sigLabelStyle = { font: { name: FONT, sz: 8 }, alignment: { horizontal: 'center' } };
+            setCell(sr, sc, cls.sf2Info.adviserName || '', sigNameStyle);
+            merge(sr, sc, sr, summaryRightEnd); sr++;
+            setCell(sr, sc, '(Signature of Teacher over Printed Name)', sigLabelStyle);
+            merge(sr, sc, sr, summaryRightEnd); sr += 3;
+
+            setCell(sr, sc, 'Attested by:', { font: { name: FONT, sz: 9 } });
+            merge(sr, sc, sr, summaryRightEnd); sr++;
+            setCell(sr, sc, cls.sf2Info.schoolHeadName || '', sigNameStyle);
+            merge(sr, sc, sr, summaryRightEnd); sr++;
+            setCell(sr, sc, '(Signature of School Head over Printed Name)', sigLabelStyle);
+            merge(sr, sc, sr, summaryRightEnd);
+
+            r = useTwoCol ? Math.max(footerStartRow + blockRows, sr) + 1 : (useThreeCol ? Math.max(footerStartRow + blockRows, sr) + 1 : sr + 1);
+            setCell(r, 0, 'School Form 2: Page ___ of ___', { font: { name: FONT, sz: 8, italic: true } });
+            merge(r, 0, r, totalCols - 1);
+
+            const range = { s: { r: 0, c: 0 }, e: { r: r, c: totalCols - 1 } };
+            ws['!ref'] = XLSX.utils.encode_range(range);
+            ws['!merges'] = merges;
+            ws['!cols'] = [{ wch: 30 }, ...Array(numDateCols).fill({ wch: 4 }), { wch: 7 }, { wch: 7 }, { wch: 22 }];
+            ws['!rows'] = [{ hpt: 26 }];
+            ws['!pageSetup'] = { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, scale: 100 };
+            ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 };
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'SF2');
+            XLSX.writeFile(wb, `SF2-${(cls.name || 'Class').replace(/[^a-z0-9]+/gi, '-')}-${monthName}-${year}.xlsx`);
+
+            closeModal('sf2ReportModal');
+            showToast('SF2 report generated!');
+        }
+
         function openModal(id) {
             const modal = document.getElementById(id);
             if (modal) modal.classList.remove('hidden');
